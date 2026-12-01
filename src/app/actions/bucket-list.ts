@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { canManageItem, parseBucketInput } from "@/lib/bucket-list-core";
-import { parseDriveFolderId } from "@/lib/drive-core";
+import { DRIVE_FOLDER_ERROR, parseDriveFolderId } from "@/lib/drive-core";
 import { getCurrentUser } from "@/lib/get-current-user";
 import { prisma } from "@/lib/prisma";
 
@@ -50,7 +50,7 @@ export async function saveBucketItemAction(
 
   const rawFolder = parsed.data.driveFolder?.trim();
   const driveFolderId = rawFolder ? parseDriveFolderId(rawFolder) : null;
-  if (rawFolder && !driveFolderId) return { error: "That isn't a Google Drive folder link." };
+  if (rawFolder && !driveFolderId) return { error: DRIVE_FOLDER_ERROR };
   // undefined leaves the saved folder alone; null (blank field) clears it
   const folderChange = parsed.data.driveFolder === undefined ? {} : { driveFolderId };
 

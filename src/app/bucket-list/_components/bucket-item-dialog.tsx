@@ -23,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { DRIVE_FOLDER_ERROR } from "@/lib/drive-core";
 import { Textarea } from "@/components/ui/textarea";
 import {
   MAX_BUCKET_NOTES,
@@ -73,6 +74,7 @@ export function BucketItemDialog({
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const tagInput = useRef<HTMLInputElement>(null);
+  const folderInvalid = error === DRIVE_FOLDER_ERROR;
 
   function handleOpenChange(next: boolean) {
     if (isPending) return;
@@ -266,7 +268,10 @@ export function BucketItemDialog({
                 onChange={(event) => setFolder(event.target.value)}
                 placeholder="Paste the Google Drive folder link"
                 autoComplete="off"
-                aria-describedby={`${ids}-folder-help`}
+                aria-invalid={folderInvalid}
+                aria-describedby={
+                  folderInvalid ? `${ids}-folder-help ${ids}-error` : `${ids}-folder-help`
+                }
               />
               <p id={`${ids}-folder-help`} className="text-muted-foreground text-xs">
                 Shown as a gallery once the item is Done. Share the folder with the St-tools service
@@ -276,7 +281,11 @@ export function BucketItemDialog({
           ) : null}
 
           {error ? (
-            <p role="alert" className="text-destructive flex items-start gap-2 text-sm">
+            <p
+              id={`${ids}-error`}
+              role="alert"
+              className="text-destructive flex items-start gap-2 text-sm"
+            >
               <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
               {error}
             </p>

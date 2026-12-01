@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Images } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -49,6 +49,13 @@ export function BucketGallery({ itemId, itemTitle }: { itemId: string; itemTitle
 
   const photos = loaded.state === "ok" ? loaded.photos : [];
   const current = viewing === null ? null : photos[viewing];
+  // the lightbox has no trigger element, so Esc would drop focus on the page; return it to the
+  // thumbnail for the photo that was last shown
+  const thumbs = useRef<(HTMLButtonElement | null)[]>([]);
+  const lastViewed = useRef(0);
+  useEffect(() => {
+    if (viewing !== null) lastViewed.current = viewing;
+  }, [viewing]);
 
   function step(delta: number) {
     setViewing((index) =>
@@ -88,9 +95,12 @@ export function BucketGallery({ itemId, itemTitle }: { itemId: string; itemTitle
                   <li key={photo.id}>
                     <button
                       type="button"
+                      ref={(node) => {
+                        thumbs.current[index] = node;
+                      }}
                       onClick={() => setViewing(index)}
                       aria-label={`Open photo ${index + 1} of ${photos.length}`}
-                      className="focus-visible:ring-ring/50 block aspect-square w-full overflow-hidden rounded-xl outline-none focus-visible:ring-[3px]"
+                      className="bg-muted focus-visible:ring-ring/50 block aspect-square w-full overflow-hidden rounded-xl outline-none focus-visible:ring-[3px]"
                     >
                       {/* streamed through an authenticated route, so next/image can't optimise it */}
                       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -127,6 +137,10 @@ export function BucketGallery({ itemId, itemTitle }: { itemId: string; itemTitle
       <Dialog open={current != null} onOpenChange={(open) => !open && setViewing(null)}>
         <DialogContent
           className="sm:max-w-3xl"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            thumbs.current[lastViewed.current]?.focus();
+          }}
           onKeyDown={(event) => {
             if (event.key === "ArrowLeft") step(-1);
             if (event.key === "ArrowRight") step(1);

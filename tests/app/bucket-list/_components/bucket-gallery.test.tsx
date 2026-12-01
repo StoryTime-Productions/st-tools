@@ -122,4 +122,18 @@ describe("BucketGallery", () => {
     await userEvent.click(screen.getByRole("button", { name: "Photos" }));
     expect(screen.queryByRole("button", { name: "Open photo 1 of 3" })).toBeNull();
   });
+
+  it("returns focus to the thumbnail that was last shown when the lightbox closes", async () => {
+    reply({ state: "ok", photos });
+    render(<BucketGallery itemId="b1" itemTitle="Camping" />);
+    await userEvent.click(screen.getByRole("button", { name: "Photos" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Open photo 1 of 3" }));
+    await screen.findByRole("dialog");
+    await userEvent.keyboard("{ArrowRight}");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Open photo 2 of 3" }))
+    );
+  });
 });

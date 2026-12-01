@@ -25,3 +25,6 @@ export const DRIVE_PHOTO_SIZES: Record<DrivePhotoSize, number> = { thumb: 480, f
 export function resizeThumbnailLink(link: string, size: DrivePhotoSize) {
   return link.replace(/=s\d+$/, `=s${DRIVE_PHOTO_SIZES[size]}`);
 }
+
+/** Shown when a pasted photos folder is not a Drive folder link; the edit dialog matches on it. */
+export const DRIVE_FOLDER_ERROR = "That isn't a Google Drive folder link.";
