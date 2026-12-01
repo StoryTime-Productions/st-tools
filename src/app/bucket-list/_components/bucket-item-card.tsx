@@ -22,6 +22,7 @@ import {
   setBucketItemPlannedAction,
 } from "@/app/actions/bucket-list";
 import type { BucketViewer } from "@/app/bucket-list/_components/bucket-list-view";
+import { BucketGallery } from "@/app/bucket-list/_components/bucket-gallery";
 import { BucketItemDialog } from "@/app/bucket-list/_components/bucket-item-dialog";
 import {
   BucketLinkDialog,
@@ -174,6 +175,9 @@ export function BucketItemCard({
               Mark as done
             </Button>
           </div>
+        ) : null}
+        {done && item.driveFolderId ? (
+          <BucketGallery itemId={item.id} itemTitle={item.title} />
         ) : null}
         {season || item.tags.length > 0 ? (
           <div className="flex flex-wrap items-center gap-1.5">

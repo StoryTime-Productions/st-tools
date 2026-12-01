@@ -241,11 +241,38 @@ describe("BucketItemDialog (edit)", () => {
       notes: "Bring snacks",
       season: "SUMMER",
       seasonYear: 2027,
+      driveFolder: "",
       tags: ["outdoors"],
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it("offers a photos folder only when editing, and sends what was pasted", async () => {
+    render(
+      <BucketItemDialog item={existing({ driveFolderId: "1AbCdEfGhIjKlMnOpQrStUvWx" })} open />
+    );
+    expect(screen.getByLabelText("Photos folder (optional)")).toHaveValue(
+      "1AbCdEfGhIjKlMnOpQrStUvWx"
+    );
+
+    await userEvent.clear(screen.getByLabelText("Photos folder (optional)"));
+    await userEvent.type(
+      screen.getByLabelText("Photos folder (optional)"),
+      "https://drive.google.com/drive/folders/abc"
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(actionMocks.saveBucketItemAction).toHaveBeenCalledWith(
+        expect.objectContaining({ driveFolder: "https://drive.google.com/drive/folders/abc" })
+      )
+    );
+  });
+
+  it("does not offer the photos folder on a new item", async () => {
+    render(<BucketItemDialog />);
+    await userEvent.click(screen.getByRole("button", { name: "Add an item" }));
+    expect(screen.queryByLabelText("Photos folder (optional)")).not.toBeInTheDocument();
+  });
   it("starts empty for an item with no notes, season or year", () => {
     render(
       <BucketItemDialog

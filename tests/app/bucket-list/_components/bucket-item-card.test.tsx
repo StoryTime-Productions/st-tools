@@ -364,3 +364,28 @@ describe("BucketItemCard", () => {
     expect(actionMocks.deleteBucketItemAction).toHaveBeenCalledWith("b1");
   });
 });
+
+describe("BucketItemCard gallery", () => {
+  it("shows the photos gallery only on a Done item with a Drive folder", () => {
+    const { rerender } = render(
+      <BucketItemCard
+        item={item({ status: "DONE", doneAt: new Date(), driveFolderId: "f".repeat(20) })}
+        viewer={owner}
+        hangouts={[]}
+      />
+    );
+    expect(screen.getByRole("button", { name: "Photos" })).toBeInTheDocument();
+    rerender(
+      <BucketItemCard
+        item={item({ status: "DONE", doneAt: new Date() })}
+        viewer={owner}
+        hangouts={[]}
+      />
+    );
+    expect(screen.queryByRole("button", { name: "Photos" })).not.toBeInTheDocument();
+    rerender(
+      <BucketItemCard item={item({ driveFolderId: "f".repeat(20) })} viewer={owner} hangouts={[]} />
+    );
+    expect(screen.queryByRole("button", { name: "Photos" })).not.toBeInTheDocument();
+  });
+});

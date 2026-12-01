@@ -69,6 +69,7 @@ export function BucketItemDialog({
   const [year, setYear] = useState(item?.seasonYear ? String(item.seasonYear) : "");
   const [tags, setTags] = useState<string[]>(item?.tags ?? []);
   const [newTag, setNewTag] = useState("");
+  const [folder, setFolder] = useState(item?.driveFolderId ?? "");
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const tagInput = useRef<HTMLInputElement>(null);
@@ -82,6 +83,7 @@ export function BucketItemDialog({
       setYear(item?.seasonYear ? String(item.seasonYear) : "");
       setTags(item?.tags ?? []);
       setNewTag("");
+      setFolder(item?.driveFolderId ?? "");
       setError(null);
     }
     setInnerOpen(next);
@@ -113,6 +115,8 @@ export function BucketItemDialog({
         notes,
         season: hasSeason ? season : null,
         seasonYear: hasSeason && year.trim() !== "" ? Number(year) : null,
+        // the photos folder is only offered when editing
+        ...(item ? { driveFolder: folder } : {}),
         tags: finalTags,
       });
       if ("error" in result) {
@@ -252,6 +256,24 @@ export function BucketItemDialog({
               </ul>
             ) : null}
           </fieldset>
+
+          {item ? (
+            <div className="space-y-2">
+              <Label htmlFor={`${ids}-folder`}>Photos folder (optional)</Label>
+              <Input
+                id={`${ids}-folder`}
+                value={folder}
+                onChange={(event) => setFolder(event.target.value)}
+                placeholder="Paste the Google Drive folder link"
+                autoComplete="off"
+                aria-describedby={`${ids}-folder-help`}
+              />
+              <p id={`${ids}-folder-help`} className="text-muted-foreground text-xs">
+                Shown as a gallery once the item is Done. Share the folder with the St-tools service
+                account first.
+              </p>
+            </div>
+          ) : null}
 
           {error ? (
             <p role="alert" className="text-destructive flex items-start gap-2 text-sm">
