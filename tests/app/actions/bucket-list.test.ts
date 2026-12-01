@@ -390,3 +390,53 @@ describe("linkBucketItemHangoutAction", () => {
     expect(revalidatePath).toHaveBeenCalledWith(`/hub/hangouts/${HANGOUT}`);
   });
 });
+
+describe("saveBucketItemAction photos folder", () => {
+  const FOLDER = "1AbCdEfGhIjKlMnOpQrStUvWx";
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it("saves the folder ID from a pasted link", async () => {
+    const { saveBucketItemAction, tx } = await load();
+    expect(
+      await saveBucketItemAction({
+        id: ITEM,
+        title: "x",
+        driveFolder: ` https://drive.google.com/drive/folders/${FOLDER}?usp=sharing `,
+      })
+    ).toEqual({ success: true });
+    expect(tx.bucketItem.update).toHaveBeenCalledWith({
+      where: { id: ITEM },
+      data: expect.objectContaining({ driveFolderId: FOLDER }),
+    });
+  });
+
+  it("clears the folder on a blank field and leaves it alone when absent", async () => {
+    const { saveBucketItemAction, tx } = await load();
+    await saveBucketItemAction({ id: ITEM, title: "x", driveFolder: "  " });
+    expect(tx.bucketItem.update).toHaveBeenLastCalledWith({
+      where: { id: ITEM },
+      data: expect.objectContaining({ driveFolderId: null }),
+    });
+    await saveBucketItemAction({ id: ITEM, title: "x" });
+    expect(tx.bucketItem.update.mock.calls.at(-1)?.[0].data).not.toHaveProperty("driveFolderId");
+  });
+
+  it("refuses something that is not a Drive folder", async () => {
+    const { saveBucketItemAction, tx } = await load();
+    expect(
+      await saveBucketItemAction({ title: "x", driveFolder: "https://example.com/a" })
+    ).toEqual({
+      error: "That isn't a Google Drive folder link.",
+    });
+    expect(tx.bucketItem.create).not.toHaveBeenCalled();
+  });
+
+  it("stores the folder on a new item too", async () => {
+    const { saveBucketItemAction, tx } = await load();
+    await saveBucketItemAction({ title: "x", driveFolder: FOLDER });
+    expect(tx.bucketItem.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ driveFolderId: FOLDER }),
+    });
+  });
+});

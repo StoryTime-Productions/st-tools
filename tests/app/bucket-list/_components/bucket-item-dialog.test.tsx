@@ -241,11 +241,52 @@ describe("BucketItemDialog (edit)", () => {
       notes: "Bring snacks",
       season: "SUMMER",
       seasonYear: 2027,
+      driveFolder: "",
       tags: ["outdoors"],
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it("offers a photos folder only when editing, and sends what was pasted", async () => {
+    render(
+      <BucketItemDialog item={existing({ driveFolderId: "1AbCdEfGhIjKlMnOpQrStUvWx" })} open />
+    );
+    expect(screen.getByLabelText("Photos folder (optional)")).toHaveValue(
+      "1AbCdEfGhIjKlMnOpQrStUvWx"
+    );
+
+    await userEvent.clear(screen.getByLabelText("Photos folder (optional)"));
+    await userEvent.type(
+      screen.getByLabelText("Photos folder (optional)"),
+      "https://drive.google.com/drive/folders/abc"
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(actionMocks.saveBucketItemAction).toHaveBeenCalledWith(
+        expect.objectContaining({ driveFolder: "https://drive.google.com/drive/folders/abc" })
+      )
+    );
+  });
+
+  it("does not offer the photos folder on a new item", async () => {
+    render(<BucketItemDialog />);
+    await userEvent.click(screen.getByRole("button", { name: "Add an item" }));
+    expect(screen.queryByLabelText("Photos folder (optional)")).not.toBeInTheDocument();
+  });
+
+  it("marks the photos folder invalid and ties the error to it when the action refuses it", async () => {
+    actionMocks.saveBucketItemAction.mockResolvedValue({
+      error: "That isn't a Google Drive folder link.",
+    });
+    render(<BucketItemDialog item={existing()} open />);
+    const field = screen.getByLabelText("Photos folder (optional)");
+    expect(field).not.toHaveAttribute("aria-invalid", "true");
+    await userEvent.type(field, "nope");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    const alert = await screen.findByRole("alert");
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(field.getAttribute("aria-describedby")).toContain(alert.id);
+  });
   it("starts empty for an item with no notes, season or year", () => {
     render(
       <BucketItemDialog
