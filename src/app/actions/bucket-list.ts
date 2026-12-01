@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { canManageItem, parseBucketInput } from "@/lib/bucket-list-core";
+import { DRIVE_FOLDER_ERROR, parseDriveFolderId } from "@/lib/drive-core";
 import { getCurrentUser } from "@/lib/get-current-user";
 import { prisma } from "@/lib/prisma";
 
@@ -14,6 +15,8 @@ const saveSchema = z.object({
   notes: z.string().nullish(),
   season: z.string().nullish(),
   seasonYear: z.number().nullish(),
+  /** A Drive folder link or ID; blank clears it, absent leaves it as it is. */
+  driveFolder: z.string().optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(12, "Use 12 tags or fewer").default([]),
 });
 
@@ -45,6 +48,12 @@ export async function saveBucketItemAction(
   const fields = parseBucketInput(parsed.data);
   if (!fields.ok) return { error: fields.error };
 
+  const rawFolder = parsed.data.driveFolder?.trim();
+  const driveFolderId = rawFolder ? parseDriveFolderId(rawFolder) : null;
+  if (rawFolder && !driveFolderId) return { error: DRIVE_FOLDER_ERROR };
+  // undefined leaves the saved folder alone; null (blank field) clears it
+  const folderChange = parsed.data.driveFolder === undefined ? {} : { driveFolderId };
+
   if (parsed.data.id) {
     const existing = await prisma.bucketItem.findUnique({
       where: { id: parsed.data.id },
@@ -70,7 +79,7 @@ export async function saveBucketItemAction(
     if (parsed.data.id) {
       await tx.bucketItem.update({
         where: { id: parsed.data.id },
-        data: { title, notes, season, seasonYear, tags: { set: tagLinks } },
+        data: { title, notes, season, seasonYear, ...folderChange, tags: { set: tagLinks } },
       });
     } else {
       await tx.bucketItem.create({
@@ -80,6 +89,7 @@ export async function saveBucketItemAction(
           season,
           seasonYear,
           suggestedById: user.id,
+          ...folderChange,
           tags: { connect: tagLinks },
         },
       });
