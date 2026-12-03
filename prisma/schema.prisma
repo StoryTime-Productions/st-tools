@@ -876,3 +876,19 @@ model AllowedEmail {
 
   @@map("allowed_emails")
 }
+
+model ErrorEvent {
+  id          String   @id @default(uuid())
+  fingerprint String   @unique
+  source      String
+  route       String?
+  message     String
+  stack       String?
+  count       Int      @default(1)
+  status      String   @default("open")
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+
+  @@index([status, lastSeenAt])
+  @@map("error_events")
+}
