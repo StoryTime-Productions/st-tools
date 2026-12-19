@@ -2,18 +2,23 @@
  * Backfill the ST-uff photo gallery from existing Drive albums.
  *
  * Every subfolder of the group's photo folder is matched to a bucket-list item by title (ignoring
- * case and extra spaces). A match gets its `driveFolderId` set; no match creates a Done item named
- * after the folder, dated from the earliest photo. Folders with no images are skipped.
+ * case and extra spaces). A match gets its `driveFolderId` set; no match creates a Done item.
+ * An album named "Title @ Place - 8th of March 2026" gives the item that title, the date (with its
+ * season and year) and a "Where:" note; any other name is the title as is, dated from the earliest
+ * photo. Folders with no images are skipped, as is any folder named with --skip.
+ *
+ * --people <file.json> adds a "With:" note: {"<item title>": ["Name", ...]}.
  *
  * Dry run by default: prints the plan and changes nothing. Add --apply to write.
  *
  * Usage (the key stays outside the repo; DATABASE_URL comes from .env, so check which database it is):
  *   DRIVE_SA_KEY_FILE=C:/path/key.json DRIVE_FOLDER_ID=<st-uff folder id> \
- *     pnpm backfill:photos --suggester you@example.com [--apply]
+ *     pnpm backfill:photos --suggester you@example.com [--people people.json] [--skip "Folder name"] [--apply]
  */
 import { createSign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { normalizeTitle } from "../src/lib/bucket-list-core";
+import { backfillNotes, parseEventFolder, seasonOf } from "../src/lib/bucket-list-backfill";
 import { prisma } from "../src/lib/prisma";
 
 interface ServiceAccountKey {
@@ -30,7 +35,11 @@ interface DriveFile {
 }
 
 const apply = process.argv.includes("--apply");
-const suggesterEmail = process.argv[process.argv.indexOf("--suggester") + 1];
+const flagValues = (flag: string) =>
+  process.argv.flatMap((arg, i) => (arg === flag ? [process.argv[i + 1]] : []));
+const suggesterEmail = flagValues("--suggester")[0];
+const skipped = new Set(flagValues("--skip").map((name) => name.toLowerCase()));
+const peopleFile = flagValues("--people")[0];
 const keyFile = process.env.DRIVE_SA_KEY_FILE;
 const rootId = process.env.DRIVE_FOLDER_ID;
 if (!keyFile || !rootId || !suggesterEmail?.includes("@")) {
@@ -41,6 +50,11 @@ if (!keyFile || !rootId || !suggesterEmail?.includes("@")) {
 }
 
 const key = JSON.parse(readFileSync(keyFile, "utf8")) as ServiceAccountKey;
+const people = new Map(
+  Object.entries(
+    peopleFile ? (JSON.parse(readFileSync(peopleFile, "utf8")) as Record<string, string[]>) : {}
+  ).map(([title, names]) => [normalizeTitle(title).toLowerCase(), names])
+);
 const b64 = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
 async function accessToken() {
@@ -134,12 +148,17 @@ async function main() {
   let created = 0;
 
   for (const folder of folders) {
+    if (skipped.has(folder.name.toLowerCase())) {
+      console.log(`skip   "${folder.name}": named with --skip`);
+      continue;
+    }
+    const event = parseEventFolder(folder.name);
     const photos = await list(token, folder.id, "image");
     if (photos.length === 0) {
       console.log(`skip   "${folder.name}": no images directly inside`);
       continue;
     }
-    const match = items.find((item) => sameTitle(item.title, folder.name) && !claimed.has(item.id));
+    const match = items.find((item) => sameTitle(item.title, event.title) && !claimed.has(item.id));
     if (match) {
       claimed.add(match.id);
       if (match.driveFolderId === folder.id) {
@@ -163,15 +182,20 @@ async function main() {
       continue;
     }
 
-    const title = normalizeTitle(folder.name);
-    const doneAt = earliest(photos);
+    const doneAt = event.date ?? earliest(photos);
+    const withWho = people.get(event.title.toLowerCase()) ?? [];
+    const notes = backfillNotes(event.place, withWho);
+    const when = event.date ? seasonOf(event.date) : { season: null, seasonYear: null };
     console.log(
-      `create "${title}": Done ${doneAt.toISOString().slice(0, 10)}, ${photos.length} photos`
+      `create "${event.title}": Done ${doneAt.toISOString().slice(0, 10)}${event.date ? "" : " (from photos)"}, ` +
+        `${photos.length} photos${notes ? `, notes: ${notes.split("\n").join(" | ")}` : ""}`
     );
     if (apply) {
       await prisma.bucketItem.create({
         data: {
-          title,
+          title: event.title,
+          notes,
+          ...when,
           status: "DONE",
           doneAt,
           driveFolderId: folder.id,
