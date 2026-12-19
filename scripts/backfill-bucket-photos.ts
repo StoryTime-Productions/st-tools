@@ -7,7 +7,7 @@
  * season and year) and a "Where:" note; any other name is the title as is, dated from the earliest
  * photo. Folders with no images are skipped, as is any folder named with --skip.
  *
- * The standard album name is "2026-03-08 Title @ Place". A description.txt inside the folder with a
+ * The standard album name is "2026-03-08 Title @ Place". A "description" Google Doc (or description.txt) inside the folder with a
  * "With: A, B" line and a "Notes: ..." line adds both to the item's notes; --people <file.json>
  * ({"<item title>": ["Name", ...]}) overrides the With line.
  *
@@ -117,23 +117,25 @@ async function list(token: string, parent: string, mime: "folder" | "image"): Pr
   return files;
 }
 
-/** The text of a folder's description.txt, or "" when it has none. */
+/** The text of a folder's "description" file (a Google Doc, or a plain description.txt), or "" when it has none. */
 async function readDescription(token: string, folder: string): Promise<string> {
   const params = new URLSearchParams({
-    q: `'${folder}' in parents and trashed = false and name = 'description.txt'`,
-    fields: "files(id)",
+    q: `'${folder}' in parents and trashed = false and (name = 'description' or name = 'description.txt')`,
+    fields: "files(id,mimeType)",
     supportsAllDrives: "true",
     includeItemsFromAllDrives: "true",
   });
   const headers = { Authorization: `Bearer ${token}` };
   const found = await fetch(`https://www.googleapis.com/drive/v3/files?${params}`, { headers });
   if (!found.ok) throw new Error(`Drive list failed for ${folder}: ${found.status}`);
-  const file = ((await found.json()) as { files: { id: string }[] }).files[0];
+  const file = ((await found.json()) as { files: { id: string; mimeType: string }[] }).files[0];
   if (!file) return "";
-  const body = await fetch(`https://www.googleapis.com/drive/v3/files/${file.id}?alt=media`, {
-    headers,
-  });
-  if (!body.ok) throw new Error(`Could not read description.txt in ${folder}: ${body.status}`);
+  const isDoc = file.mimeType === "application/vnd.google-apps.document";
+  const url = isDoc
+    ? `https://www.googleapis.com/drive/v3/files/${file.id}/export?mimeType=text/plain`
+    : `https://www.googleapis.com/drive/v3/files/${file.id}?alt=media`;
+  const body = await fetch(url, { headers });
+  if (!body.ok) throw new Error(`Could not read the description in ${folder}: ${body.status}`);
   return body.text();
 }
 
