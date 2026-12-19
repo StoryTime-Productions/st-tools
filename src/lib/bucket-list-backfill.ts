@@ -59,15 +59,23 @@ export function parseEventFolder(name: string): EventFolder {
   return { title: normalizeTitle(read.title), place: read.place?.trim() || null, date };
 }
 
-/** The names on a "With: A, B" line of a folder's Drive description; none when there is no such line. */
-export function parsePeople(description: string | null | undefined): string[] {
-  const line = /^\s*with:\s*(.+)$/im.exec(description ?? "");
-  return line
-    ? line[1]
-        .split(",")
-        .map((name) => name.trim())
-        .filter(Boolean)
-    : [];
+export interface EventDescription {
+  people: string[];
+  note: string | null;
+}
+
+/**
+ * Reads a folder's description.txt: a "With: A, B" line and a "Notes: ..." line, in any order.
+ * Anything else, including the template's own help lines, is ignored.
+ */
+export function parseDescription(text: string | null | undefined): EventDescription {
+  const field = (name: string) =>
+    new RegExp(`^\s*${name}:[ \t]*(.*)$`, "im").exec(text ?? "")?.[1].trim() ?? "";
+  const people = field("with")
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+  return { people, note: field("notes") || null };
 }
 
 /** Meteorological seasons; December counts toward the winter of its own year. */
@@ -84,8 +92,16 @@ export function seasonOf(date: Date): { season: BucketSeason; seasonYear: number
   return { season, seasonYear: date.getUTCFullYear() };
 }
 
-/** The notes a backfilled item gets: where it was, and who was there when known. */
-export function backfillNotes(place: string | null, people: string[]): string | null {
-  const lines = [place ? `Where: ${place}` : "", people.length ? `With: ${people.join(", ")}` : ""];
+/** The notes a backfilled item gets: where it was, who was there and a line about the day, when known. */
+export function backfillNotes(
+  place: string | null,
+  people: string[],
+  note: string | null = null
+): string | null {
+  const lines = [
+    place ? `Where: ${place}` : "",
+    people.length ? `With: ${people.join(", ")}` : "",
+    note ?? "",
+  ];
   return normalizeNotes(lines.filter(Boolean).join("\n"));
 }

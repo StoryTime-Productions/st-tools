@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backfillNotes, parseEventFolder, parsePeople, seasonOf } from "@/lib/bucket-list-backfill";
+import { backfillNotes, parseEventFolder, parseDescription, seasonOf } from "@/lib/bucket-list-backfill";
 
 describe("parseEventFolder", () => {
   it("reads the standard name: date first, then title and optional place", () => {
@@ -78,17 +78,26 @@ describe("backfillNotes", () => {
     expect(backfillNotes("Parc X", [])).toBe("Where: Parc X");
     expect(backfillNotes(null, ["Ann"])).toBe("With: Ann");
     expect(backfillNotes(null, [])).toBeNull();
+    expect(backfillNotes(null, [], "Rained")).toBe("Rained");
+    expect(backfillNotes("Parc X", ["Ann"], "Rained")).toBe(
+      "Where: Parc X\nWith: Ann\nRained"
+    );
   });
 });
 
-describe("parsePeople", () => {
-  it("reads the With line of a description", () => {
-    expect(parsePeople("Great day\nWith: Ann,  Bo, ")).toEqual(["Ann", "Bo"]);
-    expect(parsePeople("with: Ann")).toEqual(["Ann"]);
+describe("parseDescription", () => {
+  it("reads the With and Notes lines in any order", () => {
+    expect(parseDescription("Notes: Rained, went anyway\nWith: Ann,  Bo, ")).toEqual({
+      people: ["Ann", "Bo"],
+      note: "Rained, went anyway",
+    });
+    expect(parseDescription("with: Ann")).toEqual({ people: ["Ann"], note: null });
   });
-  it("is empty without one", () => {
-    expect(parsePeople("Great day")).toEqual([]);
-    expect(parsePeople(null)).toEqual([]);
-    expect(parsePeople(undefined)).toEqual([]);
+  it("ignores the template's help lines and empty fields", () => {
+    expect(parseDescription("# Fill in\nWith:\nNotes:   \n")).toEqual({ people: [], note: null });
+  });
+  it("is empty without text", () => {
+    expect(parseDescription(null)).toEqual({ people: [], note: null });
+    expect(parseDescription(undefined)).toEqual({ people: [], note: null });
   });
 });

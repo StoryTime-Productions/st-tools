@@ -7,8 +7,9 @@
  * season and year) and a "Where:" note; any other name is the title as is, dated from the earliest
  * photo. Folders with no images are skipped, as is any folder named with --skip.
  *
- * The standard album name is "2026-03-08 Title @ Place". A "With: A, B" line in the folder's Drive
- * description adds a "With:" note; --people <file.json> ({"<item title>": ["Name", ...]}) overrides it.
+ * The standard album name is "2026-03-08 Title @ Place". A description.txt inside the folder with a
+ * "With: A, B" line and a "Notes: ..." line adds both to the item's notes; --people <file.json>
+ * ({"<item title>": ["Name", ...]}) overrides the With line.
  *
  * Dry run by default: prints the plan and changes nothing. Add --apply to write.
  *
@@ -22,7 +23,7 @@ import { normalizeTitle } from "../src/lib/bucket-list-core";
 import {
   backfillNotes,
   parseEventFolder,
-  parsePeople,
+  parseDescription,
   seasonOf,
 } from "../src/lib/bucket-list-backfill";
 import { prisma } from "../src/lib/prisma";
@@ -36,7 +37,6 @@ interface ServiceAccountKey {
 interface DriveFile {
   id: string;
   name: string;
-  description?: string;
   createdTime?: string;
   imageMediaMetadata?: { time?: string };
 }
@@ -97,7 +97,7 @@ async function list(token: string, parent: string, mime: "folder" | "image"): Pr
   do {
     const params = new URLSearchParams({
       q: `'${parent}' in parents and trashed = false and ${kind}`,
-      fields: "nextPageToken,files(id,name,description,createdTime,imageMediaMetadata(time))",
+      fields: "nextPageToken,files(id,name,createdTime,imageMediaMetadata(time))",
       pageSize: "200",
       supportsAllDrives: "true",
       includeItemsFromAllDrives: "true",
@@ -115,6 +115,26 @@ async function list(token: string, parent: string, mime: "folder" | "image"): Pr
     pageToken = page.nextPageToken ?? "";
   } while (pageToken);
   return files;
+}
+
+/** The text of a folder's description.txt, or "" when it has none. */
+async function readDescription(token: string, folder: string): Promise<string> {
+  const params = new URLSearchParams({
+    q: `'${folder}' in parents and trashed = false and name = 'description.txt'`,
+    fields: "files(id)",
+    supportsAllDrives: "true",
+    includeItemsFromAllDrives: "true",
+  });
+  const headers = { Authorization: `Bearer ${token}` };
+  const found = await fetch(`https://www.googleapis.com/drive/v3/files?${params}`, { headers });
+  if (!found.ok) throw new Error(`Drive list failed for ${folder}: ${found.status}`);
+  const file = ((await found.json()) as { files: { id: string }[] }).files[0];
+  if (!file) return "";
+  const body = await fetch(`https://www.googleapis.com/drive/v3/files/${file.id}?alt=media`, {
+    headers,
+  });
+  if (!body.ok) throw new Error(`Could not read description.txt in ${folder}: ${body.status}`);
+  return body.text();
 }
 
 /** The earliest photo date: EXIF time when Drive has it ("2024:07:14 12:00:00"), else upload time. */
@@ -190,8 +210,9 @@ async function main() {
     }
 
     const doneAt = event.date ?? earliest(photos);
-    const withWho = people.get(event.title.toLowerCase()) ?? parsePeople(folder.description);
-    const notes = backfillNotes(event.place, withWho);
+    const description = parseDescription(await readDescription(token, folder.id));
+    const withWho = people.get(event.title.toLowerCase()) ?? description.people;
+    const notes = backfillNotes(event.place, withWho, description.note);
     const when = event.date ? seasonOf(event.date) : { season: null, seasonYear: null };
     console.log(
       `create "${event.title}": Done ${doneAt.toISOString().slice(0, 10)}${event.date ? "" : " (from photos)"}, ` +
