@@ -1,7 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { backfillNotes, parseEventFolder, seasonOf } from "@/lib/bucket-list-backfill";
+import { backfillNotes, parseEventFolder, parsePeople, seasonOf } from "@/lib/bucket-list-backfill";
 
 describe("parseEventFolder", () => {
+  it("reads the standard name: date first, then title and optional place", () => {
+    const event = parseEventFolder("2026-03-08 Dinner @ Jack Astor's Dorval");
+    expect(event.title).toBe("Dinner");
+    expect(event.place).toBe("Jack Astor's Dorval");
+    expect(event.date?.toISOString()).toBe("2026-03-08T12:00:00.000Z");
+    expect(parseEventFolder("2021-06-06 Picnic")).toMatchObject({ title: "Picnic", place: null });
+  });
+
+  it("refuses an impossible standard date", () => {
+    expect(parseEventFolder("2021-02-31 Picnic")).toMatchObject({
+      title: "2021-02-31 Picnic",
+      date: null,
+    });
+    expect(parseEventFolder("2021-13-01 Picnic").date).toBeNull();
+  });
+
   it("reads title, place and date from an album name", () => {
     const event = parseEventFolder("Dinner @ Jack Astor's Dorval - 8th of March 2026");
     expect(event.title).toBe("Dinner");
@@ -62,5 +78,17 @@ describe("backfillNotes", () => {
     expect(backfillNotes("Parc X", [])).toBe("Where: Parc X");
     expect(backfillNotes(null, ["Ann"])).toBe("With: Ann");
     expect(backfillNotes(null, [])).toBeNull();
+  });
+});
+
+describe("parsePeople", () => {
+  it("reads the With line of a description", () => {
+    expect(parsePeople("Great day\nWith: Ann,  Bo, ")).toEqual(["Ann", "Bo"]);
+    expect(parsePeople("with: Ann")).toEqual(["Ann"]);
+  });
+  it("is empty without one", () => {
+    expect(parsePeople("Great day")).toEqual([]);
+    expect(parsePeople(null)).toEqual([]);
+    expect(parsePeople(undefined)).toEqual([]);
   });
 });

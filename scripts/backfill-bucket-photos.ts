@@ -7,7 +7,8 @@
  * season and year) and a "Where:" note; any other name is the title as is, dated from the earliest
  * photo. Folders with no images are skipped, as is any folder named with --skip.
  *
- * --people <file.json> adds a "With:" note: {"<item title>": ["Name", ...]}.
+ * The standard album name is "2026-03-08 Title @ Place". A "With: A, B" line in the folder's Drive
+ * description adds a "With:" note; --people <file.json> ({"<item title>": ["Name", ...]}) overrides it.
  *
  * Dry run by default: prints the plan and changes nothing. Add --apply to write.
  *
@@ -18,7 +19,12 @@
 import { createSign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { normalizeTitle } from "../src/lib/bucket-list-core";
-import { backfillNotes, parseEventFolder, seasonOf } from "../src/lib/bucket-list-backfill";
+import {
+  backfillNotes,
+  parseEventFolder,
+  parsePeople,
+  seasonOf,
+} from "../src/lib/bucket-list-backfill";
 import { prisma } from "../src/lib/prisma";
 
 interface ServiceAccountKey {
@@ -30,6 +36,7 @@ interface ServiceAccountKey {
 interface DriveFile {
   id: string;
   name: string;
+  description?: string;
   createdTime?: string;
   imageMediaMetadata?: { time?: string };
 }
@@ -90,7 +97,7 @@ async function list(token: string, parent: string, mime: "folder" | "image"): Pr
   do {
     const params = new URLSearchParams({
       q: `'${parent}' in parents and trashed = false and ${kind}`,
-      fields: "nextPageToken,files(id,name,createdTime,imageMediaMetadata(time))",
+      fields: "nextPageToken,files(id,name,description,createdTime,imageMediaMetadata(time))",
       pageSize: "200",
       supportsAllDrives: "true",
       includeItemsFromAllDrives: "true",
@@ -183,7 +190,7 @@ async function main() {
     }
 
     const doneAt = event.date ?? earliest(photos);
-    const withWho = people.get(event.title.toLowerCase()) ?? [];
+    const withWho = people.get(event.title.toLowerCase()) ?? parsePeople(folder.description);
     const notes = backfillNotes(event.place, withWho);
     const when = event.date ? seasonOf(event.date) : { season: null, seasonYear: null };
     console.log(
