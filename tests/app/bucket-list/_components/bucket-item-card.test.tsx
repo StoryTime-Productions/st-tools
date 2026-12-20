@@ -54,6 +54,8 @@ const item = (over: Partial<BucketItemView> = {}): BucketItemView => ({
   hangoutEnded: false,
   driveFolderId: null,
   coverFileId: null,
+  photoCount: null,
+  firstPhotoId: null,
   place: null,
   description: null,
   people: [],

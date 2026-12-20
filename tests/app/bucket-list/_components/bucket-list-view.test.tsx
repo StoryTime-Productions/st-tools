@@ -24,6 +24,8 @@ const item = (id: string, status: BucketItemView["status"]): BucketItemView => (
   hangoutEnded: false,
   driveFolderId: null,
   coverFileId: null,
+  photoCount: null,
+  firstPhotoId: null,
   place: null,
   description: null,
   people: [],

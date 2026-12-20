@@ -46,6 +46,10 @@ export interface BucketItemView {
   driveFolderId: string | null;
   /** The Drive photo pinned as the cover; null means the first photo by file name. */
   coverFileId: string | null;
+  /** How many photos the Drive folder holds; null until the page looks (and for items with no folder). */
+  photoCount: number | null;
+  /** The first photo by file name, the cover when none is pinned. */
+  firstPhotoId: string | null;
   /** Where it happened: the hangout's first stop that is not a commute, else the notes' "Where:" line. */
   place: string | null;
   /** The one-sentence description shown on the Done card; null when there is none. */

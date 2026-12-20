@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { MapPin } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -20,50 +20,27 @@ const DATE = new Intl.DateTimeFormat("en-CA", {
 
 const thumb = (fileId: string) => `/api/bucket-list/photos/${fileId}?size=thumb`;
 
-type Photos = { id: string }[] | null;
-
-/** The item's Drive photos, or null while they load. Anything that goes wrong reads as no photos. */
-function usePhotos(itemId: string, hasFolder: boolean): Photos {
-  const [photos, setPhotos] = useState<Photos>(hasFolder ? null : []);
-  useEffect(() => {
-    if (!hasFolder) return;
-    let live = true;
-    fetch(`/api/bucket-list/items/${itemId}/photos`)
-      .then((response) => response.json())
-      .then((body: { state?: string; photos?: { id: string }[] }) => {
-        if (live) setPhotos(body.state === "ok" ? (body.photos ?? []) : []);
-      })
-      .catch(() => live && setPhotos([]));
-    return () => {
-      live = false;
-    };
-  }, [itemId, hasFolder]);
-  return photos;
-}
-
-function Cover({ item, photos }: { item: BucketItemView; photos: Photos }) {
+function Cover({ item }: { item: BucketItemView }) {
   const [broken, setBroken] = useState(false);
-  if (photos && (photos.length === 0 || broken)) {
-    return <div aria-hidden="true" className="bg-muted h-12" />;
+  const cover = item.coverFileId ?? item.firstPhotoId;
+  const count = item.photoCount ?? 0;
+  // the server already looked in the folder, so this is the final height from the first paint
+  if (!cover || count === 0 || broken) {
+    return <div aria-hidden="true" className="bg-muted h-12 rounded-t-3xl" />;
   }
-  const cover = item.coverFileId ?? photos?.[0]?.id;
   return (
-    <div className="bg-muted relative aspect-[2/1] sm:aspect-video">
-      {cover ? (
-        // Drive thumbnails come through our own route, so next/image has nothing to optimise
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={thumb(cover)}
-          alt=""
-          className="size-full object-cover"
-          onError={() => setBroken(true)}
-        />
-      ) : null}
-      {photos ? (
-        <span className="absolute right-2 bottom-2 rounded-full bg-black/60 px-2 py-0.5 text-xs text-white">
-          {photos.length} {photos.length === 1 ? "photo" : "photos"}
-        </span>
-      ) : null}
+    <div className="bg-muted relative aspect-[2/1] overflow-hidden rounded-t-3xl sm:aspect-video">
+      {/* Drive thumbnails come through our own route, so next/image has nothing to optimise */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={thumb(cover)}
+        alt=""
+        className="size-full object-cover"
+        onError={() => setBroken(true)}
+      />
+      <span className="absolute right-2 bottom-2 rounded-full bg-black/60 px-2 py-0.5 text-xs text-white">
+        {count} {count === 1 ? "photo" : "photos"}
+      </span>
     </div>
   );
 }
@@ -89,7 +66,7 @@ function AvatarStack({ item }: { item: BucketItemView }) {
             className={cn(
               "text-[10px]",
               person.member
-                ? "bg-primary/15 text-primary font-semibold"
+                ? "bg-primary text-primary-foreground font-semibold"
                 : "bg-muted text-muted-foreground border"
             )}
           >
@@ -123,24 +100,21 @@ export function DoneCard({
   href: string | null;
   actions?: ReactNode;
 }) {
-  const photos = usePhotos(item.id, Boolean(item.driveFolderId));
   const title = (
     <span className="line-clamp-2 break-words" title={item.title}>
       {item.title}
     </span>
   );
   return (
-    <Card className="focus-within:ring-ring relative gap-0 py-0 transition-shadow focus-within:ring-2 focus-within:ring-offset-2 hover:shadow-md">
-      <div className="overflow-hidden rounded-t-xl">
-        <Cover item={item} photos={photos} />
-      </div>
+    <Card className="has-[a:focus-visible]:ring-ring has-[a:focus-visible]:ring-offset-background relative gap-0 rounded-3xl py-0 transition-shadow hover:shadow-md has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-offset-2">
+      <Cover item={item} />
       <div className="space-y-2 p-4">
         <h3 className="text-base font-semibold">
           {href ? (
             <Link
               href={href}
               data-item-link={item.id}
-              className="after:absolute after:inset-0 after:rounded-xl focus:outline-none"
+              className="after:absolute after:inset-0 after:rounded-3xl focus:outline-none"
             >
               {title}
             </Link>
@@ -167,7 +141,11 @@ export function DoneCard({
         ) : null}
         <AvatarStack item={item} />
       </div>
-      {actions ? <div className="absolute top-2 right-2 z-10">{actions}</div> : null}
+      {actions ? (
+        <div className="[&_button]:bg-background/80 [&_button]:hover:bg-background absolute top-2 right-2 z-10 [&_button]:rounded-full [&_button]:backdrop-blur">
+          {actions}
+        </div>
+      ) : null}
     </Card>
   );
 }

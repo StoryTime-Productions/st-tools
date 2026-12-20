@@ -29,6 +29,8 @@ const view = (id: string, over: Partial<BucketItemView> = {}): BucketItemView =>
   hangoutEnded: false,
   driveFolderId: null,
   coverFileId: null,
+  photoCount: null,
+  firstPhotoId: null,
   place: null,
   description: null,
   people: [],
@@ -218,9 +220,10 @@ describe("bucket list queries", () => {
     ...over,
   });
 
-  async function load(prismaOver: Record<string, unknown>) {
+  async function load(prismaOver: Record<string, unknown>, photos?: unknown) {
     const prisma = { bucketItem: prismaOver };
     vi.doMock("@/lib/prisma", () => ({ prisma }));
+    vi.doMock("@/lib/drive", () => ({ listFolderPhotos: vi.fn().mockResolvedValue(photos) }));
     return import("@/lib/bucket-list");
   }
 
@@ -255,6 +258,35 @@ describe("bucket list queries", () => {
       hangoutId: null,
       hangoutTitle: null,
       hangoutEnded: false,
+    });
+  });
+
+  it("looks in each Done item's folder for its cover and photo count", async () => {
+    const grouped = { TODO: [view("t1")], IN_PLAN: [], DONE: [] as BucketItemView[] };
+    const withFolder = view("d1", { status: "DONE", driveFolderId: "f1" });
+    const noFolder = view("d2", { status: "DONE" });
+    grouped.DONE.push(withFolder, noFolder);
+
+    const ok = await load(
+      {},
+      {
+        state: "ok",
+        photos: [
+          { id: "p1", name: "a.jpg" },
+          { id: "p2", name: "b.jpg" },
+        ],
+      }
+    );
+    const covered = await ok.withPhotoCovers(grouped);
+    expect(covered.DONE[0]).toMatchObject({ photoCount: 2, firstPhotoId: "p1" });
+    expect(covered.DONE[1]).toMatchObject({ photoCount: null, firstPhotoId: null });
+    expect(covered.TODO).toBe(grouped.TODO);
+
+    vi.resetModules();
+    const failed = await load({}, { state: "not-shared" });
+    expect((await failed.withPhotoCovers(grouped)).DONE[0]).toMatchObject({
+      photoCount: 0,
+      firstPhotoId: null,
     });
   });
 

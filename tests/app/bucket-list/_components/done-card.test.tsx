@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { DoneCard } from "@/app/bucket-list/_components/done-card";
 import type { BucketItemView } from "@/lib/bucket-list-core";
@@ -15,8 +15,10 @@ const item = (over: Partial<BucketItemView> = {}): BucketItemView => ({
   hangoutId: "h1",
   hangoutTitle: "Dinner",
   hangoutEnded: true,
-  driveFolderId: null,
+  driveFolderId: "f1",
   coverFileId: null,
+  photoCount: 2,
+  firstPhotoId: "p1",
   place: "Jack Astor's Dorval",
   description: "Celebrating a birthday.",
   people: [],
@@ -27,18 +29,6 @@ const item = (over: Partial<BucketItemView> = {}): BucketItemView => ({
 });
 
 const person = (name: string, member = false) => ({ name, avatarUrl: null, member });
-
-const fetchMock = vi.fn();
-
-function photosReply(photos: { id: string }[], state = "ok") {
-  fetchMock.mockResolvedValue({ json: async () => ({ state, photos }) });
-}
-
-beforeEach(() => {
-  fetchMock.mockReset();
-  vi.stubGlobal("fetch", fetchMock);
-});
-afterEach(() => vi.unstubAllGlobals());
 
 describe("DoneCard", () => {
   it("shows the title as the card's link, the date, place and description", () => {
@@ -51,7 +41,6 @@ describe("DoneCard", () => {
     expect(screen.getByText("Mar 8, 2026")).toBeVisible();
     expect(screen.getByText("Jack Astor's Dorval")).toBeVisible();
     expect(screen.getByText("Celebrating a birthday.")).toBeVisible();
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("leaves out what is missing and links nowhere without a target", () => {
@@ -84,58 +73,55 @@ describe("DoneCard", () => {
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
   });
 
-  it("uses the first photo as the cover and counts the photos", async () => {
-    photosReply([{ id: "p1" }, { id: "p2" }]);
-    const { container } = render(<DoneCard item={item({ driveFolderId: "f1" })} href={null} />);
+  it("uses the first photo as the cover and counts the photos", () => {
+    const { container } = render(<DoneCard item={item()} href={null} />);
 
-    expect(await screen.findByText("2 photos")).toBeVisible();
-    expect(fetchMock).toHaveBeenCalledWith("/api/bucket-list/items/b1/photos");
+    expect(screen.getByText("2 photos")).toBeVisible();
     expect(container.querySelector("img")).toHaveAttribute(
       "src",
       "/api/bucket-list/photos/p1?size=thumb"
     );
   });
 
-  it("prefers a pinned cover and says 1 photo for a single one", async () => {
-    photosReply([{ id: "p1" }]);
+  it("prefers a pinned cover and says 1 photo for a single one", () => {
     const { container } = render(
-      <DoneCard item={item({ driveFolderId: "f1", coverFileId: "pin" })} href={null} />
+      <DoneCard item={item({ coverFileId: "pin", photoCount: 1 })} href={null} />
     );
 
-    expect(await screen.findByText("1 photo")).toBeVisible();
+    expect(screen.getByText("1 photo")).toBeVisible();
     expect(container.querySelector("img")).toHaveAttribute(
       "src",
       "/api/bucket-list/photos/pin?size=thumb"
     );
   });
 
-  it("falls back to a slim strip with no photos, a failed load or a broken cover", async () => {
-    photosReply([], "not-shared");
-    const empty = render(<DoneCard item={item({ driveFolderId: "f1" })} href={null} />);
-    await waitFor(() => expect(empty.container.querySelector(".h-12")).toBeInTheDocument());
-    expect(empty.container.querySelector("img")).not.toBeInTheDocument();
-    empty.unmount();
-
-    fetchMock.mockRejectedValue(new Error("offline"));
-    const failed = render(<DoneCard item={item({ driveFolderId: "f1" })} href={null} />);
-    await waitFor(() => expect(failed.container.querySelector(".h-12")).toBeInTheDocument());
-    failed.unmount();
-
-    photosReply([{ id: "p1" }]);
-    const broken = render(<DoneCard item={item({ driveFolderId: "f1" })} href={null} />);
-    const image = await waitFor(() => {
-      const found = broken.container.querySelector("img");
-      expect(found).toBeInTheDocument();
-      return found!;
-    });
-    fireEvent.error(image);
-    await waitFor(() => expect(broken.container.querySelector("img")).not.toBeInTheDocument());
-    expect(broken.container.querySelector(".h-12")).toBeInTheDocument();
+  it("is the slim strip from the first paint when there is nothing to show", () => {
+    for (const over of [
+      { photoCount: 0, firstPhotoId: null },
+      { photoCount: null, firstPhotoId: null },
+      { driveFolderId: null, photoCount: null, firstPhotoId: null },
+    ]) {
+      const { container, unmount } = render(<DoneCard item={item(over)} href={null} />);
+      expect(container.querySelector(".h-12")).toBeInTheDocument();
+      expect(container.querySelector("img")).not.toBeInTheDocument();
+      expect(screen.queryByText(/photo/)).not.toBeInTheDocument();
+      unmount();
+    }
   });
 
-  it("has no strip and no pill for an item without a Drive folder", () => {
+  it("falls back to the strip when the cover image breaks", async () => {
     const { container } = render(<DoneCard item={item()} href={null} />);
+    fireEvent.error(container.querySelector("img")!);
+
+    await waitFor(() => expect(container.querySelector("img")).not.toBeInTheDocument());
     expect(container.querySelector(".h-12")).toBeInTheDocument();
-    expect(screen.queryByText(/photo/)).not.toBeInTheDocument();
+  });
+
+  it("never asks the network for photos itself", () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    render(<DoneCard item={item()} href={null} />);
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });

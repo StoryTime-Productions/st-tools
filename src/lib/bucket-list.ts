@@ -10,6 +10,7 @@ import {
   type BucketPerson,
   type BucketStatus,
 } from "@/lib/bucket-list-core";
+import { listFolderPhotos } from "@/lib/drive";
 import { hangoutEnded } from "@/lib/lifecycle";
 
 export * from "@/lib/bucket-list-core";
@@ -95,6 +96,8 @@ function toView(row: ItemRow): BucketItemView {
     hangoutEnded: hangout ? hangoutEnded(hangout, hangout.stops) : false,
     driveFolderId: row.driveFolderId,
     coverFileId: row.coverFileId,
+    photoCount: null,
+    firstPhotoId: null,
     place: hangout?.stops.find((stop) => stop.type !== "COMMUTE")?.title ?? noteWhere(row.notes),
     description: hangout?.description ?? noteProse(row.notes),
     people: peopleOf(hangout),
@@ -108,6 +111,24 @@ function toView(row: ItemRow): BucketItemView {
 export async function getBucketList() {
   const rows = await prisma.bucketItem.findMany({ include: itemInclude });
   return groupByStatus(rows.map(toView));
+}
+
+/**
+ * Looks in each Done item's Drive folder so the card knows its cover and photo count before it
+ * paints, and never changes height afterwards. A folder that cannot be read counts as no photos.
+ */
+export async function withPhotoCovers(
+  grouped: Record<BucketStatus, BucketItemView[]>
+): Promise<Record<BucketStatus, BucketItemView[]>> {
+  const done = await Promise.all(
+    grouped.DONE.map(async (item) => {
+      if (!item.driveFolderId) return item;
+      const result = await listFolderPhotos(item.driveFolderId);
+      const photos = result.state === "ok" ? result.photos : [];
+      return { ...item, photoCount: photos.length, firstPhotoId: photos[0]?.id ?? null };
+    })
+  );
+  return { ...grouped, DONE: done };
 }
 
 export async function getBucketItem(id: string) {
