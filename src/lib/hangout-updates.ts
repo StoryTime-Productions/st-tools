@@ -2,6 +2,7 @@ import { torontoToUtc } from "@/lib/calendar";
 import { postToChannel } from "@/lib/discord";
 import { cancelMessage, lockInMessage, type ChangeArea, truncate } from "@/lib/discord-messages";
 import { siteUrl } from "@/lib/hangout-discord";
+import { logBotPost } from "@/lib/hangout-events";
 import { prisma } from "@/lib/prisma";
 
 const LINE_PART_MAX = 80;
@@ -48,7 +49,18 @@ export async function announceCancel(hangoutId: string) {
   try {
     const hangout = await threadOf(hangoutId);
     if (!hangout?.discordThreadId) return;
-    await postToChannel(hangout.discordThreadId, cancelMessage({ hangoutTitle: hangout.title }));
+    const sent = await postToChannel(
+      hangout.discordThreadId,
+      cancelMessage({ hangoutTitle: hangout.title })
+    );
+    if (sent) {
+      await logBotPost(
+        hangoutId,
+        "STBot announced the cancellation",
+        hangout.discordThreadId,
+        sent
+      );
+    }
   } catch (error) {
     console.error("Hangout cancel post failed", error);
   }
@@ -64,7 +76,7 @@ export async function announceLockIn(hangoutId: string) {
       Number(hangout.startSlot.slice(11, 13)) * 60 + Number(hangout.startSlot.slice(14, 16))
     );
     const count = (status: string) => hangout.attendees.filter((a) => a.status === status).length;
-    await postToChannel(
+    const sent = await postToChannel(
       hangout.discordThreadId,
       lockInMessage({
         hangoutTitle: hangout.title,
@@ -75,6 +87,14 @@ export async function announceLockIn(hangoutId: string) {
         maybe: count("MAYBE"),
       })
     );
+    if (sent) {
+      await logBotPost(
+        hangoutId,
+        "STBot announced the locked-in time",
+        hangout.discordThreadId,
+        sent
+      );
+    }
   } catch (error) {
     console.error("Hangout lock-in post failed", error);
   }
