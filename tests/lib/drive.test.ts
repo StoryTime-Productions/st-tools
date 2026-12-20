@@ -228,4 +228,30 @@ describe("drive", () => {
     expect(await drive.deleteFolder("new4")).toBe(false);
     expect(await (await load(null)).deleteFolder("new4")).toBe(false);
   });
+  it("renames a folder only when the name differs", async () => {
+    const drive = await load();
+    drive.resetDriveTokenCache();
+    queue(json({ name: "Dinner" }), json({ id: FOLDER }));
+    expect(await drive.renameFolder(FOLDER, "Winter Dinner")).toBe("renamed");
+    const patch = fetchMock.mock.calls[2];
+    expect(patch[1].method).toBe("PATCH");
+    expect(JSON.parse(patch[1].body)).toEqual({ name: "Winter Dinner" });
+
+    fetchMock.mockResolvedValueOnce(json({ name: "Winter Dinner" }));
+    expect(await drive.renameFolder(FOLDER, "Winter Dinner")).toBe("same");
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("reports a gone folder as missing and other trouble as failed", async () => {
+    const drive = await load();
+    drive.resetDriveTokenCache();
+    queue(json({}, 404));
+    expect(await drive.renameFolder(FOLDER, "x")).toBe("missing");
+    fetchMock.mockResolvedValueOnce(json({ name: "x", trashed: true }));
+    expect(await drive.renameFolder(FOLDER, "y")).toBe("missing");
+    fetchMock.mockResolvedValueOnce(json({}, 500));
+    expect(await drive.renameFolder(FOLDER, "y")).toBe("failed");
+    fetchMock.mockRejectedValueOnce(new Error("offline"));
+    expect(await drive.renameFolder(FOLDER, "y")).toBe("failed");
+  });
 });

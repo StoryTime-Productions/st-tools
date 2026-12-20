@@ -18,7 +18,10 @@ const hangout = (over: Record<string, unknown> = {}) => ({
 async function load(driveOn = true) {
   vi.resetModules();
   const prisma = {
-    hangout: { findMany: vi.fn().mockResolvedValue([]) },
+    hangout: {
+      findMany: vi.fn().mockResolvedValue([]),
+      findUnique: vi.fn().mockResolvedValue(null),
+    },
     bucketItem: {
       findMany: vi.fn().mockResolvedValue([]),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -28,14 +31,28 @@ async function load(driveOn = true) {
   const unclaim = vi.fn().mockResolvedValue(undefined);
   const postToChannel = vi.fn().mockResolvedValue("m-1");
   const createEventFolder = vi.fn().mockResolvedValue({ id: "f1", link: "x" });
+  const renameFolder = vi.fn().mockResolvedValue("renamed");
   const logHangoutEvent = vi.fn().mockResolvedValue(undefined);
   vi.doMock("@/lib/prisma", () => ({ prisma }));
   vi.doMock("@/lib/bot-tick", () => ({ claim, unclaim }));
   vi.doMock("@/lib/discord", () => ({ postToChannel }));
-  vi.doMock("@/lib/drive", () => ({ createEventFolder, driveConfigured: () => driveOn }));
+  vi.doMock("@/lib/drive", () => ({
+    createEventFolder,
+    renameFolder,
+    driveConfigured: () => driveOn,
+  }));
   vi.doMock("@/lib/hangout-events", () => ({ logHangoutEvent }));
   const mod = await import("@/lib/hangout-done");
-  return { ...mod, prisma, claim, unclaim, postToChannel, createEventFolder, logHangoutEvent };
+  return {
+    ...mod,
+    prisma,
+    claim,
+    unclaim,
+    postToChannel,
+    createEventFolder,
+    renameFolder,
+    logHangoutEvent,
+  };
 }
 
 beforeEach(() => {
@@ -202,5 +219,51 @@ describe("remindMissedDeadlines", () => {
     expect(await mod.remindMissedDeadlines("https://tools.test", NOW)).toBe(0);
     expect(mod.unclaim).toHaveBeenCalledWith("h1", "deadline", "passed");
     expect(mod.logHangoutEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe("syncEventFolderName", () => {
+  const withFolder = (over: Record<string, unknown> = {}) =>
+    hangout({ bucketItem: { driveFolderId: "f1" }, ...over });
+
+  it("renames the folder to the new title and logs it", async () => {
+    const ctx = await load();
+    ctx.prisma.hangout.findUnique.mockResolvedValue(
+      withFolder({ title: "Winter Dinner Catch-Up" })
+    );
+    expect(await ctx.syncEventFolderName("h1")).toBe("renamed");
+    expect(ctx.renameFolder).toHaveBeenCalledWith(
+      "f1",
+      "2026-12-12 Winter Dinner Catch-Up @ Pins & Co"
+    );
+    expect(ctx.logHangoutEvent).toHaveBeenCalledOnce();
+  });
+
+  it("does nothing without a folder or a start time", async () => {
+    const ctx = await load();
+    ctx.prisma.hangout.findUnique.mockResolvedValue(hangout());
+    expect(await ctx.syncEventFolderName("h1")).toBe("none");
+    ctx.prisma.hangout.findUnique.mockResolvedValue(withFolder({ startSlot: null }));
+    expect(await ctx.syncEventFolderName("h1")).toBe("none");
+    expect(ctx.renameFolder).not.toHaveBeenCalled();
+  });
+
+  it("stays quiet when the name already matches or Drive fails", async () => {
+    const ctx = await load();
+    ctx.prisma.hangout.findUnique.mockResolvedValue(withFolder());
+    ctx.renameFolder.mockResolvedValueOnce("same").mockResolvedValueOnce("failed");
+    expect(await ctx.syncEventFolderName("h1")).toBe("same");
+    expect(await ctx.syncEventFolderName("h1")).toBe("failed");
+    expect(ctx.logHangoutEvent).not.toHaveBeenCalled();
+  });
+
+  it("notes a missing folder on the timeline and never throws", async () => {
+    const ctx = await load();
+    ctx.prisma.hangout.findUnique.mockResolvedValue(withFolder());
+    ctx.renameFolder.mockResolvedValueOnce("missing");
+    expect(await ctx.syncEventFolderName("h1")).toBe("missing");
+    expect(ctx.logHangoutEvent).toHaveBeenCalledOnce();
+    ctx.prisma.hangout.findUnique.mockRejectedValue(new Error("db down"));
+    expect(await ctx.syncEventFolderName("h1")).toBe("failed");
   });
 });
