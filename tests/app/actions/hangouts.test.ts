@@ -24,7 +24,13 @@ async function loadModule() {
         windowEndHour: 11,
       }),
     },
+    hangoutEvent: {
+      create: vi.fn(),
+      findFirst: vi.fn().mockResolvedValue(null),
+      update: vi.fn(),
+    },
     hangoutAvailability: {
+      findUnique: vi.fn().mockResolvedValue(null),
       findMany: vi.fn().mockResolvedValue([]),
       update: vi.fn(),
       delete: vi.fn(),
