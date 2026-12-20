@@ -11,6 +11,7 @@ import { resplitCosts } from "@/lib/cost-shares";
 import { uploadCover } from "@/lib/cover-upload";
 import { getCurrentUser } from "@/lib/get-current-user";
 import { announceHangout, refreshAnnouncement, renameHangoutThread } from "@/lib/hangout-discord";
+import { syncEventFolderName } from "@/lib/hangout-done";
 import { announceCancel, announceLockIn, queueUpdate } from "@/lib/hangout-updates";
 import { logAvailabilitySave, logHangoutEvent } from "@/lib/hangout-events";
 import { hangoutEnded } from "@/lib/hangouts";
@@ -136,6 +137,7 @@ export async function updateHangoutAction(
     summary: "{actor} edited the hangout details",
     after: { title: parsed.data.title, description: parsed.data.description || null },
   });
+  await syncEventFolderName(parsed.data.hangoutId);
 
   revalidateHangout(parsed.data.hangoutId);
   return { success: true };

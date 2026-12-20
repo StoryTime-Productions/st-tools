@@ -199,6 +199,35 @@ export async function createEventFolder(
   }
 }
 
+export type FolderRename = "renamed" | "same" | "missing" | "failed";
+
+/**
+ * Makes a folder's Drive name equal `name`. "missing" covers a deleted, trashed or unreadable
+ * folder, so callers can flag it instead of treating it as a plain failure.
+ */
+export async function renameFolder(folderId: string, name: string): Promise<FolderRename> {
+  if (!driveConfigured()) return "failed";
+  try {
+    const current = await authedFetch(
+      `${API}/${folderId}?fields=name,trashed&supportsAllDrives=true`
+    );
+    if (current.status === 404) return "missing";
+    if (!current.ok) return "failed";
+    const folder = (await current.json()) as { name?: string; trashed?: boolean };
+    if (folder.trashed) return "missing";
+    if (folder.name === name) return "same";
+
+    const renamed = await authedFetch(`${API}/${folderId}?supportsAllDrives=true`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    return renamed.ok ? "renamed" : "failed";
+  } catch {
+    return "failed";
+  }
+}
+
 /** Deletes a folder the service account created; true when Drive accepted it. */
 export async function deleteFolder(folderId: string) {
   if (!driveConfigured()) return false;

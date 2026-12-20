@@ -3,7 +3,7 @@ import { addDays, todayKey, torontoToUtc } from "@/lib/calendar";
 import { claim, unclaim } from "@/lib/bot-tick";
 import { postToChannel } from "@/lib/discord";
 import { deadlineReminderMessage, photoFolderMessage } from "@/lib/discord-messages";
-import { createEventFolder, driveConfigured } from "@/lib/drive";
+import { createEventFolder, driveConfigured, renameFolder } from "@/lib/drive";
 import { logHangoutEvent } from "@/lib/hangout-events";
 import { hangoutEnd } from "@/lib/lifecycle";
 import { prisma } from "@/lib/prisma";
@@ -104,6 +104,47 @@ export async function finishDueHangouts(now = new Date()) {
     finished++;
   }
   return finished;
+}
+
+/**
+ * Keeps the event's Drive folder named after its hangout (`YYYY-MM-DD Title @ Place`). The app is
+ * the only side that names the folder; nothing reads a rename made in Drive. Best effort: a Drive
+ * failure never fails the caller, and a folder that is gone is noted on the timeline.
+ */
+export async function syncEventFolderName(hangoutId: string) {
+  try {
+    const hangout = await prisma.hangout.findUnique({
+      where: { id: hangoutId },
+      select: {
+        title: true,
+        startSlot: true,
+        bucketItem: { select: { driveFolderId: true } },
+        stops: { select: { type: true, title: true }, orderBy: { position: "asc" } },
+      },
+    });
+    const folderId = hangout?.bucketItem?.driveFolderId;
+    if (!hangout?.startSlot || !folderId) return "none" as const;
+
+    const place = hangout.stops.find((stop) => stop.type !== "COMMUTE")?.title ?? null;
+    const name = eventFolderName(hangout.startSlot, hangout.title, place);
+    const result = await renameFolder(folderId, name);
+    if (result === "renamed" || result === "missing") {
+      await logHangoutEvent({
+        hangoutId,
+        actorId: null,
+        kind: "lifecycle.folder",
+        summary:
+          result === "renamed"
+            ? `The photo folder was renamed to ${name}`
+            : "The photo folder could not be found in Drive",
+        after: { driveFolderId: folderId, name },
+      });
+    }
+    return result;
+  } catch (error) {
+    console.error("event folder rename failed for", hangoutId, error);
+    return "failed" as const;
+  }
 }
 
 /**
