@@ -53,6 +53,10 @@ const item = (over: Partial<BucketItemView> = {}): BucketItemView => ({
   hangoutTitle: null,
   hangoutEnded: false,
   driveFolderId: null,
+  coverFileId: null,
+  place: null,
+  description: null,
+  people: [],
   doneAt: null,
   createdAt: new Date("2026-11-01T00:00:00Z"),
   tags: [],
@@ -117,17 +121,6 @@ describe("BucketItemCard", () => {
     expect(screen.getByRole("link", { name: /Hangout/ })).toBeVisible();
   });
 
-  it("marks a done item with when it was done", () => {
-    render(
-      <BucketItemCard
-        item={item({ status: "DONE", doneAt: new Date("2026-11-09T20:00:00Z") })}
-        viewer={owner}
-      />
-    );
-
-    expect(screen.getByText(/done Nov 9/)).toBeVisible();
-  });
-
   it("shows its status as text, never as a control", () => {
     const { rerender } = render(<BucketItemCard item={item()} viewer={owner} />);
     expect(screen.getByText("To do")).toBeInTheDocument();
@@ -135,8 +128,6 @@ describe("BucketItemCard", () => {
 
     rerender(<BucketItemCard item={item({ status: "IN_PLAN" })} viewer={owner} />);
     expect(screen.getByText("In plan")).toBeInTheDocument();
-    rerender(<BucketItemCard item={item({ status: "DONE" })} viewer={owner} />);
-    expect(screen.getByText("Done")).toBeInTheDocument();
   });
 
   it("has no Mark as done prompt for an ended hangout; the item moves on its own", () => {
@@ -265,18 +256,26 @@ describe("BucketItemCard", () => {
   });
 });
 
-describe("BucketItemCard gallery", () => {
-  it("shows the photos gallery only on a Done item with a Drive folder", () => {
-    const { rerender } = render(
+describe("BucketItemCard on a Done item", () => {
+  it("shows the photo-first Done card, linked to its hangout", () => {
+    render(
       <BucketItemCard
-        item={item({ status: "DONE", doneAt: new Date(), driveFolderId: "f".repeat(20) })}
-        viewer={owner}
+        item={item({
+          status: "DONE",
+          hangoutId: "h1",
+          hangoutTitle: "Lake day",
+          doneAt: new Date("2026-11-09T20:00:00Z"),
+        })}
+        viewer={{ id: "u9", role: "ADMIN" }}
       />
     );
-    expect(screen.getByRole("button", { name: "Photos" })).toBeInTheDocument();
-    rerender(<BucketItemCard item={item({ status: "DONE", doneAt: new Date() })} viewer={owner} />);
+
+    expect(screen.getByRole("link", { name: "Camping" })).toHaveAttribute(
+      "href",
+      "/hub/hangouts/h1"
+    );
+    expect(screen.getByText("Nov 9, 2026")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Photos" })).not.toBeInTheDocument();
-    rerender(<BucketItemCard item={item({ driveFolderId: "f".repeat(20) })} viewer={owner} />);
-    expect(screen.queryByRole("button", { name: "Photos" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Done:/ })).not.toBeInTheDocument();
   });
 });

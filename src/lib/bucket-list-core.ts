@@ -23,6 +23,13 @@ const SEASON_LABELS: Record<BucketSeason, string> = {
   WINTER: "Winter",
 };
 
+export interface BucketPerson {
+  name: string;
+  avatarUrl: string | null;
+  /** Has a profile; everyone else on the event is a guest. */
+  member: boolean;
+}
+
 export interface BucketItemView {
   id: string;
   title: string;
@@ -37,9 +44,34 @@ export interface BucketItemView {
   /** The linked hangout's last stop has finished, so the item can be offered as "Mark as done?". */
   hangoutEnded: boolean;
   driveFolderId: string | null;
+  /** The Drive photo pinned as the cover; null means the first photo by file name. */
+  coverFileId: string | null;
+  /** Where it happened: the hangout's first stop that is not a commute, else the notes' "Where:" line. */
+  place: string | null;
+  /** The one-sentence description shown on the Done card; null when there is none. */
+  description: string | null;
+  /** Who was there: members who were going, then guests. */
+  people: BucketPerson[];
   doneAt: Date | null;
   createdAt: Date;
   tags: string[];
+}
+
+const NOTE_META_LINE = /^\s*(where|with):/i;
+
+/** The prose of an item's notes, without the backfill's "Where:" and "With:" lines. */
+export function noteProse(notes: string | null) {
+  const prose = (notes ?? "")
+    .split("\n")
+    .filter((line) => !NOTE_META_LINE.test(line))
+    .join("\n")
+    .trim();
+  return prose || null;
+}
+
+/** The place from a backfilled note's "Where:" line. */
+export function noteWhere(notes: string | null) {
+  return /^\s*where:[ \t]*(.+)$/im.exec(notes ?? "")?.[1].trim() || null;
 }
 
 export interface BucketInput {

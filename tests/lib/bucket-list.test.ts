@@ -9,6 +9,8 @@ import {
   parseBucketInput,
   seasonLabel,
   slotDateLabel,
+  noteProse,
+  noteWhere,
   statusLabel,
   type BucketItemView,
 } from "@/lib/bucket-list-core";
@@ -26,6 +28,10 @@ const view = (id: string, over: Partial<BucketItemView> = {}): BucketItemView =>
   hangoutTitle: null,
   hangoutEnded: false,
   driveFolderId: null,
+  coverFileId: null,
+  place: null,
+  description: null,
+  people: [],
   doneAt: null,
   createdAt: new Date("2026-11-01T00:00:00Z"),
   tags: [],
@@ -186,6 +192,7 @@ describe("bucket list queries", () => {
     seasonYear: 2027,
     suggestedById: "u1",
     driveFolderId: "f1",
+    coverFileId: null,
     doneAt: null,
     createdAt: new Date("2026-11-01T00:00:00Z"),
     suggestedBy: { name: "Alice" },
@@ -193,9 +200,18 @@ describe("bucket list queries", () => {
       {
         id: "h1",
         title: "Lake day",
+        description: "A day on the water.",
         status: "SCHEDULED",
         startSlot: "2026-10-03T19:30",
-        stops: [{ durationMinutes: 120, arriveBy: null }],
+        stops: [
+          { durationMinutes: 30, arriveBy: null, type: "COMMUTE", title: "Drive" },
+          { durationMinutes: 120, arriveBy: null, type: "LOCATION", title: "Lac Saint-Louis" },
+        ],
+        attendees: [
+          { user: { name: "Bob", email: "b@x.test", avatarUrl: "https://img/b.png" } },
+          { user: { name: null, email: "cy@x.test", avatarUrl: null } },
+        ],
+        guests: [{ name: "Denmar" }],
       },
     ],
     tags: [{ name: "outdoors" }, { name: "summer" }],
@@ -219,6 +235,13 @@ describe("bucket list queries", () => {
     const list = await getBucketList();
     expect(findMany).toHaveBeenCalledOnce();
     expect(list.IN_PLAN[0]).toMatchObject({
+      place: "Lac Saint-Louis",
+      description: "A day on the water.",
+      people: [
+        { name: "Bob", avatarUrl: "https://img/b.png", member: true },
+        { name: "cy", avatarUrl: null, member: true },
+        { name: "Denmar", avatarUrl: null, member: false },
+      ],
       id: "b1",
       suggestedByName: "Alice",
       hangoutId: "h1",
@@ -290,5 +313,22 @@ describe("bucket list queries", () => {
       { id: "b2", title: "Camping", notes: null, detail: "by someone" },
     ]);
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { status: "TODO" } }));
+  });
+});
+
+describe("noteProse and noteWhere", () => {
+  const notes = "Where: La Voie\nWith: Abisan, Denmar\nCollecting the yearbooks.";
+
+  it("keeps only the prose of a backfilled note", () => {
+    expect(noteProse(notes)).toBe("Collecting the yearbooks.");
+    expect(noteProse("Where: La Voie\nWith: A")).toBeNull();
+    expect(noteProse(null)).toBeNull();
+    expect(noteProse("Pick one Saturday.")).toBe("Pick one Saturday.");
+  });
+
+  it("reads the place from the Where line", () => {
+    expect(noteWhere(notes)).toBe("La Voie");
+    expect(noteWhere("no place here")).toBeNull();
+    expect(noteWhere(null)).toBeNull();
   });
 });
