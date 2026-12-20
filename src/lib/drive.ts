@@ -1,8 +1,9 @@
 import { createSign } from "node:crypto";
 import { resizeThumbnailLink, type DrivePhotoSize } from "@/lib/drive-core";
 
-// Read-only access to the group's shared photo folder through a Google service account. The key
-// lives in one env var (DRIVE_SA_KEY_JSON, the whole JSON file) and never reaches the client.
+// Access to the group's shared photo folder through a Google service account: reads photos and
+// creates the per-event upload folders. The key lives in one env var (DRIVE_SA_KEY_JSON, the whole
+// JSON file) and never reaches the client.
 
 const API = "https://www.googleapis.com/drive/v3/files";
 const FILE_FIELDS = "id,name,mimeType,parents,thumbnailLink";
@@ -57,7 +58,7 @@ async function accessToken(key: ServiceAccountKey) {
   const issued = Math.floor(now / 1000);
   const unsigned = `${base64url({ alg: "RS256", typ: "JWT" })}.${base64url({
     iss: key.client_email,
-    scope: "https://www.googleapis.com/auth/drive.readonly",
+    scope: "https://www.googleapis.com/auth/drive",
     aud: tokenUri,
     iat: issued,
     exp: issued + 3600,
@@ -77,10 +78,13 @@ async function accessToken(key: ServiceAccountKey) {
   return cachedToken.value;
 }
 
-async function authedFetch(url: string) {
+async function authedFetch(url: string, init: RequestInit = {}) {
   const key = readKey();
   if (!key) throw new Error("Drive is not configured");
-  return fetch(url, { headers: { Authorization: `Bearer ${await accessToken(key)}` } });
+  return fetch(url, {
+    ...init,
+    headers: { ...init.headers, Authorization: `Bearer ${await accessToken(key)}` },
+  });
 }
 
 /**
@@ -145,6 +149,66 @@ export async function fetchPhoto(info: DriveFileInfo, size: DrivePhotoSize) {
     return upstream.ok && upstream.body ? upstream : null;
   } catch {
     return null;
+  }
+}
+
+export interface EventFolder {
+  id: string;
+  link: string;
+}
+
+/**
+ * Creates a folder under `parentId` (the `st-uff` folder) and shares it with anyone who has the
+ * link as a writer, so members can upload from their own Google accounts. The service account has
+ * no storage quota and never uploads itself. Returns null when Drive is off or any step fails; a
+ * folder that was created but could not be shared is deleted again.
+ */
+export async function createEventFolder(
+  parentId: string,
+  name: string
+): Promise<EventFolder | null> {
+  if (!driveConfigured()) return null;
+  try {
+    const created = await authedFetch(`${API}?fields=id,webViewLink&supportsAllDrives=true`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name,
+        mimeType: "application/vnd.google-apps.folder",
+        parents: [parentId],
+      }),
+    });
+    if (!created.ok) return null;
+    const folder = (await created.json()) as { id: string; webViewLink?: string };
+
+    const shared = await authedFetch(`${API}/${folder.id}/permissions?supportsAllDrives=true`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "anyone", role: "writer" }),
+    });
+    if (!shared.ok) {
+      await deleteFolder(folder.id);
+      return null;
+    }
+    return {
+      id: folder.id,
+      link: folder.webViewLink ?? `https://drive.google.com/drive/folders/${folder.id}`,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Deletes a folder the service account created; true when Drive accepted it. */
+export async function deleteFolder(folderId: string) {
+  if (!driveConfigured()) return false;
+  try {
+    const response = await authedFetch(`${API}/${folderId}?supportsAllDrives=true`, {
+      method: "DELETE",
+    });
+    return response.ok;
+  } catch {
+    return false;
   }
 }
 
