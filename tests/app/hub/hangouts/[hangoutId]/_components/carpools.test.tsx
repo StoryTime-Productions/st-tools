@@ -642,7 +642,6 @@ describe("Carpools", () => {
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
       expect(listing()).not.toHaveTextContent("min for");
       expect(screen.queryByLabelText("Weather buffer (minutes)")).not.toBeInTheDocument();
-      // The Open-Meteo credit lives once, in the itinerary.
       expect(screen.queryByText(/Open-Meteo\.com/)).not.toBeInTheDocument();
     });
   });
