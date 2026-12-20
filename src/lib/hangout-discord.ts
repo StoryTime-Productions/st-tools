@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { editMessage, renameThread, startThread } from "@/lib/discord";
 import { announcementMessage, truncate } from "@/lib/discord-messages";
+import { logBotPost } from "@/lib/hangout-events";
 import { prisma } from "@/lib/prisma";
 
 const THREAD_NAME_MAX = 100;
@@ -111,6 +112,12 @@ export async function announceHangout(hangoutId: string) {
     if (!started) return;
 
     const guildId = process.env.DISCORD_GUILD_ID;
+    await logBotPost(
+      hangoutId,
+      "STBot announced the hangout in Discord",
+      channelId,
+      started.messageId
+    );
     await prisma.hangout.update({
       where: { id: hangoutId },
       data: {

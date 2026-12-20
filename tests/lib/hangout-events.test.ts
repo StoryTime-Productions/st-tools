@@ -8,6 +8,8 @@ vi.mock("@/lib/prisma", () => ({ prisma }));
 
 import {
   AVAILABILITY_MERGE_MS,
+  discordMessageUrl,
+  logBotPost,
   logAvailabilitySave,
   logHangoutEvent,
   personName,
@@ -130,5 +132,25 @@ describe("logAvailabilitySave", () => {
       logAvailabilitySave({ hangoutId: H, actorId: U, before: [], after: slots })
     ).resolves.toBeUndefined();
     log.mockRestore();
+  });
+});
+
+describe("bot posts", () => {
+  it("logs a bot post with where it lives and builds the jump link", async () => {
+    await logBotPost(H, "STBot announced the cancellation", "chan1", "msg1");
+    expect(prisma.hangoutEvent.create).toHaveBeenCalledWith({
+      data: {
+        hangoutId: H,
+        actorId: null,
+        kind: "discord.posted",
+        summary: "STBot announced the cancellation",
+        before: undefined,
+        after: { discord: { channelId: "chan1", messageId: "msg1" } },
+      },
+    });
+    expect(discordMessageUrl({ channelId: "chan1", messageId: "msg1" }, "g1")).toBe(
+      "https://discord.com/channels/g1/chan1/msg1"
+    );
+    expect(discordMessageUrl({ channelId: "chan1", messageId: "msg1" }, undefined)).toBeNull();
   });
 });

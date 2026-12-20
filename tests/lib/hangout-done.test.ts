@@ -33,6 +33,7 @@ async function load(driveOn = true) {
   const createEventFolder = vi.fn().mockResolvedValue({ id: "f1", link: "x" });
   const renameFolder = vi.fn().mockResolvedValue("renamed");
   const logHangoutEvent = vi.fn().mockResolvedValue(undefined);
+  const logBotPost = vi.fn().mockResolvedValue(undefined);
   vi.doMock("@/lib/prisma", () => ({ prisma }));
   vi.doMock("@/lib/bot-tick", () => ({ claim, unclaim }));
   vi.doMock("@/lib/discord", () => ({ postToChannel }));
@@ -41,7 +42,7 @@ async function load(driveOn = true) {
     renameFolder,
     driveConfigured: () => driveOn,
   }));
-  vi.doMock("@/lib/hangout-events", () => ({ logHangoutEvent }));
+  vi.doMock("@/lib/hangout-events", () => ({ logHangoutEvent, logBotPost }));
   const mod = await import("@/lib/hangout-done");
   return {
     ...mod,
@@ -52,6 +53,7 @@ async function load(driveOn = true) {
     createEventFolder,
     renameFolder,
     logHangoutEvent,
+    logBotPost,
   };
 }
 
@@ -178,6 +180,7 @@ describe("announcePhotoFolders", () => {
     expect(channel).toBe("t1");
     expect(message.content).toContain("https://drive.google.com/drive/folders/f1");
     expect(message.embeds).toEqual([]);
+    expect(mod.logBotPost).toHaveBeenCalledWith("h1", expect.any(String), "t1", "m-1");
   });
 
   it("skips what is claimed or has no hangout, and gives the claim back on a failed post", async () => {

@@ -6,6 +6,7 @@ import {
   paymentReminderMessage,
   type ChangeArea,
 } from "@/lib/discord-messages";
+import { logBotPost } from "@/lib/hangout-events";
 import { hangoutEnd } from "@/lib/lifecycle";
 import { prisma } from "@/lib/prisma";
 
@@ -78,6 +79,12 @@ export async function sendNudges(origin: string, now = new Date()) {
       })
     );
     if (posted) {
+      await logBotPost(
+        hangout.id,
+        "STBot reminded people to add their availability",
+        hangout.discordThreadId!,
+        posted
+      );
       sent++;
     } else {
       await prisma.hangoutNotification.deleteMany({
@@ -130,6 +137,12 @@ export async function flushUpdates(origin: string, now = new Date()) {
       })
     );
     if (ok) {
+      await logBotPost(
+        hangoutId,
+        "STBot posted the latest plan changes",
+        hangout.discordThreadId,
+        ok
+      );
       posted++;
     } else {
       await prisma.hangoutPendingUpdate.createMany({

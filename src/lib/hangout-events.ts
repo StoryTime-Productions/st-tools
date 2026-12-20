@@ -33,6 +33,7 @@ export const HANGOUT_EVENT_KINDS = [
   "lifecycle.cancelled",
   "lifecycle.done",
   "lifecycle.folder",
+  "discord.posted",
   "import.album",
 ] as const;
 
@@ -80,6 +81,35 @@ export async function logHangoutEvent(input: HangoutEventInput) {
   } catch (error) {
     console.error("hangout event not logged", input.kind, error);
   }
+}
+
+/** Where a bot post lives, kept in an entry's `after` so the timeline can link to it. */
+export interface DiscordPostRef {
+  channelId: string;
+  messageId: string;
+}
+
+/** The jump link to a message; null without the guild id. */
+export function discordMessageUrl(post: DiscordPostRef, guildId = process.env.DISCORD_GUILD_ID) {
+  return guildId
+    ? `https://discord.com/channels/${guildId}/${post.channelId}/${post.messageId}`
+    : null;
+}
+
+/** One timeline entry for a message the bot posted, so it can be opened in Discord. */
+export async function logBotPost(
+  hangoutId: string,
+  summary: string,
+  channelId: string,
+  messageId: string
+) {
+  await logHangoutEvent({
+    hangoutId,
+    actorId: null,
+    kind: "discord.posted",
+    summary,
+    after: { discord: { channelId, messageId } },
+  });
 }
 
 function availabilitySummary(before: string[], after: string[]) {
