@@ -12,6 +12,7 @@ export const HANGOUT_EVENT_KINDS = [
   "cover.changed",
   "availability.window",
   "availability.saved",
+  "availability.reminder",
   "attendance.changed",
   "plan.locked",
   "plan.reopened",
@@ -30,6 +31,8 @@ export const HANGOUT_EVENT_KINDS = [
   "costs.edited",
   "costs.removed",
   "lifecycle.cancelled",
+  "lifecycle.done",
+  "lifecycle.folder",
 ] as const;
 
 export type HangoutEventKind = (typeof HANGOUT_EVENT_KINDS)[number];

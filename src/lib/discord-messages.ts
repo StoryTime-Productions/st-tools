@@ -156,6 +156,36 @@ export function nudgeMessage(input: NudgeInput) {
   );
 }
 
+export interface PhotoFolderInput {
+  hangoutTitle: string;
+  folderUrl: string;
+}
+
+/** A plain message, no embed and no mentions: where to put the photos from the event. */
+export function photoFolderMessage(input: PhotoFolderInput): DiscordMessage {
+  return {
+    content: `Photos from ${name(input.hangoutTitle)}: ${input.folderUrl}\nUpload yours there (you need to be signed in to Google).`,
+    embeds: [],
+  };
+}
+
+export interface DeadlineReminderInput {
+  hangoutTitle: string;
+  hangoutUrl: string;
+}
+
+export function deadlineReminderMessage(input: DeadlineReminderInput) {
+  return embedMessage(
+    {
+      title: "Availability deadline passed",
+      description: "No time has been locked in yet. An admin can pick one from the results.",
+      color: COLORS.action,
+      footer: footer(input.hangoutTitle),
+    },
+    row(link("Open the hangout", input.hangoutUrl))
+  );
+}
+
 export type ChangeArea = "Itinerary" | "Costs" | "Carpools";
 
 export interface ChangeInput {
