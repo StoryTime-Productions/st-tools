@@ -259,7 +259,7 @@ describe("BucketItemCard", () => {
 });
 
 describe("BucketItemCard on a Done item", () => {
-  it("shows the photo-first Done card, linked to its hangout", () => {
+  it("shows the photo-first Done card, linked to its modal", () => {
     render(
       <BucketItemCard
         item={item({
@@ -274,7 +274,7 @@ describe("BucketItemCard on a Done item", () => {
 
     expect(screen.getByRole("link", { name: "Camping" })).toHaveAttribute(
       "href",
-      "/hub/hangouts/h1"
+      "/bucket-list?item=b1"
     );
     expect(screen.getByText("Nov 9, 2026")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Photos" })).not.toBeInTheDocument();
