@@ -37,7 +37,7 @@ import { estimateCents } from "@/lib/costs";
 import type { HangoutStopItem } from "@/lib/hangouts";
 import { scheduleStops, timeText } from "@/lib/itinerary";
 import type { StopWeather } from "@/lib/weather";
-import { WeatherChip, WeatherCredit } from "@/app/hub/hangouts/[hangoutId]/_components/weather";
+import { WeatherChip } from "@/app/hub/hangouts/[hangoutId]/_components/weather";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 
 const STOP_TYPES: Array<[StopType, string]> = [
@@ -210,7 +210,6 @@ export function Itinerary({
           Ends {timeText({ at: end, lateBy: 0 }, startDay)}
         </p>
       ) : null}
-      {weather.length > 0 ? <WeatherCredit /> : null}
       {confirmDialog}
     </div>
   );
