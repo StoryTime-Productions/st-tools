@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 async function loadPageModule() {
   const getCurrentUser = vi.fn();
   const getBucketList = vi.fn();
+  const withPhotoCovers = vi.fn(async (grouped: unknown) => grouped);
   vi.doMock("@/lib/get-current-user", () => ({ getCurrentUser }));
-  vi.doMock("@/lib/bucket-list", () => ({ getBucketList }));
+  vi.doMock("@/lib/bucket-list", () => ({ getBucketList, withPhotoCovers }));
   vi.doMock("@/app/bucket-list/_components/bucket-list-view", () => ({
     BucketListView: () => null,
   }));
