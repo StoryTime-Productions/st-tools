@@ -167,4 +167,65 @@ describe("drive", () => {
       await drive.fetchPhoto({ ...info, thumbnailLink: "https://t.test/x=s220" }, "thumb")
     ).toBeNull();
   });
+
+  it("creates a shared event folder", async () => {
+    const drive = await load();
+    drive.resetDriveTokenCache();
+    queue(
+      json({ id: "new1", webViewLink: "https://drive.google.com/drive/folders/new1" }),
+      json({})
+    );
+    expect(await drive.createEventFolder(FOLDER, "2026-12-19 Sauce @ Place")).toEqual({
+      id: "new1",
+      link: "https://drive.google.com/drive/folders/new1",
+    });
+    const [createUrl, createInit] = fetchMock.mock.calls[1];
+    expect(String(createUrl)).toContain("supportsAllDrives=true");
+    expect(createInit.method).toBe("POST");
+    expect(JSON.parse(createInit.body)).toEqual({
+      name: "2026-12-19 Sauce @ Place",
+      mimeType: "application/vnd.google-apps.folder",
+      parents: [FOLDER],
+    });
+    expect(createInit.headers.Authorization).toBe("Bearer tok");
+    const [shareUrl, shareInit] = fetchMock.mock.calls[2];
+    expect(String(shareUrl)).toContain("/new1/permissions");
+    expect(JSON.parse(shareInit.body)).toEqual({ type: "anyone", role: "writer" });
+  });
+
+  it("builds the link itself when Drive omits it", async () => {
+    const drive = await load();
+    queue(json({ id: "new2" }), json({}));
+    expect(await drive.createEventFolder(FOLDER, "x")).toEqual({
+      id: "new2",
+      link: "https://drive.google.com/drive/folders/new2",
+    });
+  });
+
+  it("deletes a folder it could not share, and fails soft", async () => {
+    const drive = await load();
+    queue(json({ id: "new3" }), json({}, 403), new Response(null, { status: 204 }));
+    expect(await drive.createEventFolder(FOLDER, "x")).toBeNull();
+    const del = fetchMock.mock.calls.at(-1)!;
+    expect(del[1].method).toBe("DELETE");
+    expect(String(del[0])).toContain("/new3?");
+
+    queue(json({}, 403));
+    expect(await drive.createEventFolder(FOLDER, "x")).toBeNull();
+    queue(new Error("offline"));
+    expect(await drive.createEventFolder(FOLDER, "x")).toBeNull();
+    const off = await load(null);
+    expect(await off.createEventFolder(FOLDER, "x")).toBeNull();
+  });
+
+  it("deletes a folder and reports whether Drive accepted it", async () => {
+    const drive = await load();
+    queue(new Response(null, { status: 204 }));
+    expect(await drive.deleteFolder("new4")).toBe(true);
+    fetchMock.mockResolvedValueOnce(json({}, 403));
+    expect(await drive.deleteFolder("new4")).toBe(false);
+    fetchMock.mockRejectedValueOnce(new Error("offline"));
+    expect(await drive.deleteFolder("new4")).toBe(false);
+    expect(await (await load(null)).deleteFolder("new4")).toBe(false);
+  });
 });
