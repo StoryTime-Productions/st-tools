@@ -8,6 +8,7 @@ import {
   CalendarPlus,
   CheckCircle2,
   Circle,
+  History,
   MoreHorizontal,
   Pencil,
   Sun,
@@ -145,11 +146,7 @@ export function BucketItemCard({ item, viewer }: { item: BucketItemView; viewer:
   if (done) {
     return (
       <>
-        <DoneCard
-          item={item}
-          href={item.hangoutId ? `/hub/hangouts/${item.hangoutId}` : null}
-          actions={menu}
-        />
+        <DoneCard item={item} href={`/bucket-list?item=${item.id}`} actions={menu} />
         {confirmDialog}
       </>
     );
@@ -180,6 +177,16 @@ export function BucketItemCard({ item, viewer }: { item: BucketItemView; viewer:
             <CalendarDays aria-hidden="true" className="size-4 shrink-0" />
             <span className="sr-only">Hangout: </span>
             {item.hangoutTitle ?? "Hangout"}
+          </Link>
+        ) : null}
+        {item.hangoutId ? (
+          <Link
+            href={`/bucket-list?item=${item.id}`}
+            scroll={false}
+            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 -ml-2 inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] md:min-h-0 md:py-0.5"
+          >
+            <History aria-hidden="true" className="size-4 shrink-0" />
+            Timeline
           </Link>
         ) : null}
         {season || item.tags.length > 0 ? (

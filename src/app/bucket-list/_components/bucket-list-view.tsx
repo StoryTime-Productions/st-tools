@@ -1,6 +1,7 @@
 import { ListChecks } from "lucide-react";
 import { BucketItemCard } from "@/app/bucket-list/_components/bucket-item-card";
 import { BucketItemDialog } from "@/app/bucket-list/_components/bucket-item-dialog";
+import { ItemModal } from "@/app/bucket-list/_components/item-modal";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   BUCKET_STATUSES,
@@ -8,6 +9,7 @@ import {
   type BucketItemView,
   type BucketStatus,
 } from "@/lib/bucket-list-core";
+import type { TimelineEntryView } from "@/lib/hangout-timeline-core";
 
 export interface BucketViewer {
   id: string;
@@ -41,9 +43,12 @@ function EmptyColumn({ status }: { status: BucketStatus }) {
 export function BucketListView({
   grouped,
   viewer,
+  modal = null,
 }: {
   grouped: Record<BucketStatus, BucketItemView[]>;
   viewer: BucketViewer;
+  /** The item named by `?item=` and its timeline; null when no item is open. */
+  modal?: { item: BucketItemView; timeline: TimelineEntryView[] } | null;
 }) {
   const total = BUCKET_STATUSES.reduce((sum, status) => sum + grouped[status].length, 0);
 
@@ -99,6 +104,7 @@ export function BucketListView({
           ))}
         </div>
       )}
+      {modal ? <ItemModal item={modal.item} timeline={modal.timeline} /> : null}
     </div>
   );
 }

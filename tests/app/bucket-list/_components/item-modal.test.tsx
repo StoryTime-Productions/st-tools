@@ -1,0 +1,119 @@
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+const replace = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace }),
+  usePathname: () => "/bucket-list",
+}));
+vi.mock("@/app/bucket-list/_components/bucket-gallery", () => ({
+  BucketGallery: () => <div>gallery</div>,
+}));
+
+import { ItemModal } from "@/app/bucket-list/_components/item-modal";
+import type { BucketItemView } from "@/lib/bucket-list-core";
+import type { TimelineEntryView } from "@/lib/hangout-timeline-core";
+
+const item: BucketItemView = {
+  id: "b1",
+  title: "Winter Dinner Catch-Up",
+  notes: null,
+  status: "DONE",
+  season: null,
+  seasonYear: null,
+  suggestedById: null,
+  suggestedByName: null,
+  hangoutId: "h1",
+  hangoutTitle: "Dinner",
+  hangoutEnded: true,
+  driveFolderId: "f1",
+  coverFileId: null,
+  photoCount: 3,
+  firstPhotoId: null,
+  place: "Jack Astor's",
+  description: "A long dinner.",
+  people: [
+    { name: "Nirav Patel", avatarUrl: null, member: true },
+    { name: "Guest One", avatarUrl: null, member: false },
+  ],
+  doneAt: new Date("2026-12-12T23:00:00Z"),
+  createdAt: new Date("2026-12-01T00:00:00Z"),
+  tags: [],
+};
+
+const entry = (over: Partial<TimelineEntryView>): TimelineEntryView => ({
+  id: "e1",
+  at: "2026-12-12T20:00:00Z",
+  kind: "plan.locked",
+  family: "Plan",
+  summary: "Nirav locked it in",
+  actor: { id: "u1", name: "Nirav", avatarUrl: null },
+  discordUrl: null,
+  detail: null,
+  ...over,
+});
+
+describe("ItemModal", () => {
+  // the scroll area measures itself; jsdom has no ResizeObserver
+  beforeAll(() => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+  });
+
+  it("shows the item, its people, the hangout link and the gallery", () => {
+    render(<ItemModal item={item} timeline={[]} />);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText("Winter Dinner Catch-Up")).toBeVisible();
+    expect(screen.getByText("A long dinner.")).toBeVisible();
+    expect(screen.getByText("Guest One")).toBeVisible();
+    expect(screen.getByRole("link", { name: /Open hangout/ })).toHaveAttribute(
+      "href",
+      "/hub/hangouts/h1"
+    );
+    expect(screen.getAllByText("gallery").length).toBeGreaterThan(0);
+  });
+
+  it("lists entries with a Discord link on the bot's posts and expandable changes", async () => {
+    render(
+      <ItemModal
+        item={item}
+        timeline={[
+          entry({
+            id: "e2",
+            kind: "discord.posted",
+            family: "Discord",
+            summary: "STBot announced the locked-in time",
+            actor: null,
+            discordUrl: "https://discord.com/channels/g/c/m",
+          }),
+          entry({
+            id: "e3",
+            summary: "Bob edited Dinner",
+            detail: { before: ["Title: Dinner"], after: ["Title: Winter Dinner"] },
+          }),
+        ]}
+      />
+    );
+    expect(screen.getAllByText("STBot announced the locked-in time").length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("link", { name: /View in Discord/ })[0]).toHaveAttribute(
+      "href",
+      "https://discord.com/channels/g/c/m"
+    );
+    await userEvent.click(screen.getAllByRole("button", { name: "Show changes" })[0]);
+    expect(screen.getAllByText("Title: Winter Dinner").length).toBeGreaterThan(0);
+  });
+
+  it("says so when nothing has happened and closes back to the list", async () => {
+    render(<ItemModal item={item} timeline={[]} />);
+    expect(screen.getAllByText(/Nothing has happened yet/).length).toBeGreaterThan(0);
+    await userEvent.keyboard("{Escape}");
+    expect(replace).toHaveBeenCalledWith("/bucket-list", { scroll: false });
+  });
+});
