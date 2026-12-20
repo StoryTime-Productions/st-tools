@@ -52,6 +52,7 @@ model User {
   hangoutAvailability          HangoutAvailability[]
   hangoutAttendance            HangoutAttendee[]
   hangoutCars                  HangoutCar[]
+  hangoutEvents                HangoutEvent[]
   hangoutCostsCollected        HangoutCost[]
   hangoutCostShares            HangoutCostShare[]
   hangoutCostParticipants      HangoutCostParticipant[]
@@ -315,8 +316,15 @@ model Hangout {
   availabilityDeadline DateTime?
   startSlot            String?
   stopRoute            Json?
-  createdAt            DateTime      @default(now())
-  updatedAt            DateTime      @updatedAt
+  /**
+   * The item this hangout belongs to; an item keeps its cancelled hangouts and can get a new one.
+   * Replaces BucketItem.hangoutId, which is dropped once the flow code uses this column.
+   */
+  bucketItemId         String?
+  item                 BucketItem?   @relation("HangoutToItem", fields: [bucketItemId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   idea           HangoutIdea?
   availability   HangoutAvailability[]
@@ -330,7 +338,10 @@ model Hangout {
   notifications  HangoutNotification[]
   pendingUpdates HangoutPendingUpdate[]
   bucketItem     BucketItem?
+  events         HangoutEvent[]
+  guests         HangoutGuest[]
 
+  @@index([bucketItemId])
   @@map("hangouts")
 }
 
@@ -350,19 +361,27 @@ enum BucketSeason {
 }
 
 model BucketItem {
-  id            String        @id @default(uuid())
-  title         String
-  notes         String?
-  status        BucketStatus  @default(TODO)
-  season        BucketSeason?
-  seasonYear    Int?
+  id                String        @id @default(uuid())
+  title             String
+  notes             String?
+  status            BucketStatus  @default(TODO)
+  season            BucketSeason?
+  seasonYear        Int?
   /**
    * The Drive subfolder holding this item's photos; only the id is stored, photos stay in Drive.
    */
-  driveFolderId String?
-  doneAt        DateTime?
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  driveFolderId     String?
+  /**
+   * The Drive photo the admin pinned as the cover; null means the first photo by file name.
+   */
+  coverFileId       String?
+  /**
+   * Link to the Discord message the /idea command posted, for items that came from Discord.
+   */
+  discordMessageUrl String?
+  doneAt            DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
 
   /**
    * Null once the suggester's account is deleted; the item stays.
@@ -375,6 +394,8 @@ model BucketItem {
    */
   hangoutId String?  @unique
   hangout   Hangout? @relation(fields: [hangoutId], references: [id], onDelete: SetNull)
+
+  hangouts Hangout[] @relation("HangoutToItem")
 
   tags Tag[]
 
@@ -409,6 +430,41 @@ model HangoutAttendee {
 
   @@id([hangoutId, userId])
   @@map("hangout_attendees")
+}
+
+/// Append-only timeline of a hangout: who did what, with before and after detail. Never edited.
+model HangoutEvent {
+  id      String   @id @default(uuid())
+  /// What happened, one of the HangoutEventKind values in src/lib/hangout-events.ts.
+  kind    String
+  /// One line for the timeline, e.g. "Bob set availability: 6 days, 14 slots".
+  summary String
+  before  Json?
+  after   Json?
+  at      DateTime @default(now())
+
+  hangoutId String
+  hangout   Hangout @relation(fields: [hangoutId], references: [id], onDelete: Cascade)
+
+  /// Null for the bot and system jobs, and once the actor's account is deleted.
+  actorId String?
+  actor   User?   @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([hangoutId, at])
+  @@map("hangout_events")
+}
+
+/// A person on a hangout who has no account, shown by initials. An admin can convert one into a member.
+model HangoutGuest {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  hangoutId String
+  hangout   Hangout @relation(fields: [hangoutId], references: [id], onDelete: Cascade)
+
+  @@index([hangoutId])
+  @@map("hangout_guests")
 }
 
 model HangoutIdea {
