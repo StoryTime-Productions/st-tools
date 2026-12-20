@@ -316,8 +316,15 @@ model Hangout {
   availabilityDeadline DateTime?
   startSlot            String?
   stopRoute            Json?
-  createdAt            DateTime      @default(now())
-  updatedAt            DateTime      @updatedAt
+  /**
+   * The item this hangout belongs to; an item keeps its cancelled hangouts and can get a new one.
+   * Replaces BucketItem.hangoutId, which is dropped once the flow code uses this column.
+   */
+  bucketItemId         String?
+  item                 BucketItem?   @relation("HangoutToItem", fields: [bucketItemId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   idea           HangoutIdea?
   availability   HangoutAvailability[]
@@ -334,6 +341,7 @@ model Hangout {
   events         HangoutEvent[]
   guests         HangoutGuest[]
 
+  @@index([bucketItemId])
   @@map("hangouts")
 }
 
@@ -386,6 +394,8 @@ model BucketItem {
    */
   hangoutId String?  @unique
   hangout   Hangout? @relation(fields: [hangoutId], references: [id], onDelete: SetNull)
+
+  hangouts Hangout[] @relation("HangoutToItem")
 
   tags Tag[]
 

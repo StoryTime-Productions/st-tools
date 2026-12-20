@@ -17,6 +17,7 @@ async function main() {
         startSlot: true,
         stops: { select: { durationMinutes: true, arriveBy: true }, orderBy: { position: "asc" } },
         bucketItem: { select: { id: true } },
+        bucketItemId: true,
       },
     }),
     prisma.user.findMany({
@@ -28,7 +29,10 @@ async function main() {
 
   const decisions = planItemMigration({
     ideas,
-    hangouts: hangouts.map(({ bucketItem, ...h }) => ({ ...h, hasItem: !!bucketItem })),
+    hangouts: hangouts.map(({ bucketItem, bucketItemId, ...h }) => ({
+      ...h,
+      hasItem: !!bucketItem || !!bucketItemId,
+    })),
     usersByDiscordId: new Map(users.map((u) => [u.discordId!, u.id])),
     existingTitles: new Set(items.map((i) => i.title.trim().toLowerCase())),
     now: new Date(),
@@ -53,7 +57,9 @@ async function main() {
           status: d.status,
           doneAt: d.doneAt,
           suggestedById: d.suggestedById,
-          hangoutId: d.hangoutId,
+          // A cancelled hangout (To do) is kept under its item without taking the old one-to-one link.
+          hangoutId: d.status === "TODO" ? null : d.hangoutId,
+          hangouts: d.hangoutId ? { connect: { id: d.hangoutId } } : undefined,
         },
       })
     )
