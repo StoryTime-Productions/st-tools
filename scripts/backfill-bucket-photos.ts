@@ -1,0 +1,194 @@
+/**
+ * Backfill the ST-uff photo gallery from existing Drive albums.
+ *
+ * Every subfolder of the group's photo folder is matched to a bucket-list item by title (ignoring
+ * case and extra spaces). A match gets its `driveFolderId` set; no match creates a Done item named
+ * after the folder, dated from the earliest photo. Folders with no images are skipped.
+ *
+ * Dry run by default: prints the plan and changes nothing. Add --apply to write.
+ *
+ * Usage (the key stays outside the repo; DATABASE_URL comes from .env, so check which database it is):
+ *   DRIVE_SA_KEY_FILE=C:/path/key.json DRIVE_FOLDER_ID=<st-uff folder id> \
+ *     pnpm backfill:photos --suggester you@example.com [--apply]
+ */
+import { createSign } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { normalizeTitle } from "../src/lib/bucket-list-core";
+import { prisma } from "../src/lib/prisma";
+
+interface ServiceAccountKey {
+  client_email: string;
+  private_key: string;
+  token_uri?: string;
+}
+
+interface DriveFile {
+  id: string;
+  name: string;
+  createdTime?: string;
+  imageMediaMetadata?: { time?: string };
+}
+
+const apply = process.argv.includes("--apply");
+const suggesterEmail = process.argv[process.argv.indexOf("--suggester") + 1];
+const keyFile = process.env.DRIVE_SA_KEY_FILE;
+const rootId = process.env.DRIVE_FOLDER_ID;
+if (!keyFile || !rootId || !suggesterEmail?.includes("@")) {
+  console.error(
+    "Set DRIVE_SA_KEY_FILE and DRIVE_FOLDER_ID, and pass --suggester <email of the user the new items are credited to>."
+  );
+  process.exit(1);
+}
+
+const key = JSON.parse(readFileSync(keyFile, "utf8")) as ServiceAccountKey;
+const b64 = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+
+async function accessToken() {
+  const tokenUri = key.token_uri ?? "https://oauth2.googleapis.com/token";
+  const now = Math.floor(Date.now() / 1000);
+  const unsigned = `${b64({ alg: "RS256", typ: "JWT" })}.${b64({
+    iss: key.client_email,
+    scope: "https://www.googleapis.com/auth/drive.readonly",
+    aud: tokenUri,
+    iat: now,
+    exp: now + 3600,
+  })}`;
+  const signature = createSign("RSA-SHA256").update(unsigned).sign(key.private_key, "base64url");
+  const response = await fetch(tokenUri, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion: `${unsigned}.${signature}`,
+    }),
+  });
+  if (!response.ok) throw new Error(`Token request failed: ${response.status}`);
+  return ((await response.json()) as { access_token: string }).access_token;
+}
+
+async function list(token: string, parent: string, mime: "folder" | "image"): Promise<DriveFile[]> {
+  const kind =
+    mime === "folder"
+      ? "mimeType = 'application/vnd.google-apps.folder'"
+      : "mimeType contains 'image/'";
+  const files: DriveFile[] = [];
+  let pageToken = "";
+  do {
+    const params = new URLSearchParams({
+      q: `'${parent}' in parents and trashed = false and ${kind}`,
+      fields: "nextPageToken,files(id,name,createdTime,imageMediaMetadata(time))",
+      pageSize: "200",
+      supportsAllDrives: "true",
+      includeItemsFromAllDrives: "true",
+    });
+    if (pageToken) params.set("pageToken", pageToken);
+    const response = await fetch(`https://www.googleapis.com/drive/v3/files?${params}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok)
+      throw new Error(
+        `Drive list failed for ${parent}: ${response.status} ${await response.text()}`
+      );
+    const page = (await response.json()) as { files: DriveFile[]; nextPageToken?: string };
+    files.push(...page.files);
+    pageToken = page.nextPageToken ?? "";
+  } while (pageToken);
+  return files;
+}
+
+/** The earliest photo date: EXIF time when Drive has it ("2024:07:14 12:00:00"), else upload time. */
+function earliest(photos: DriveFile[]): Date {
+  const dates = photos
+    .map((photo) => {
+      const exif = photo.imageMediaMetadata?.time?.replace(/^(\d{4}):(\d{2}):(\d{2})/, "$1-$2-$3");
+      const date = new Date(exif ?? photo.createdTime ?? "");
+      return Number.isNaN(date.getTime()) ? null : date;
+    })
+    .filter((date): date is Date => date !== null);
+  return new Date(Math.min(...dates.map((date) => date.getTime())));
+}
+
+const sameTitle = (a: string, b: string) =>
+  normalizeTitle(a).toLowerCase() === normalizeTitle(b).toLowerCase();
+
+async function main() {
+  const suggester = await prisma.user.findFirst({
+    where: { email: { equals: suggesterEmail, mode: "insensitive" } },
+    select: { id: true, name: true },
+  });
+  if (!suggester) throw new Error(`No user with email ${suggesterEmail}`);
+
+  const token = await accessToken();
+  const folders = (await list(token, rootId!, "folder")).sort((a, b) =>
+    a.name.localeCompare(b.name)
+  );
+  const items = await prisma.bucketItem.findMany({
+    select: { id: true, title: true, status: true, driveFolderId: true },
+  });
+  const claimed = new Set<string>();
+
+  console.log(
+    `${apply ? "APPLY" : "DRY RUN"}: ${folders.length} subfolders, credited to ${suggester.name ?? suggesterEmail}\n`
+  );
+  let linked = 0;
+  let created = 0;
+
+  for (const folder of folders) {
+    const photos = await list(token, folder.id, "image");
+    if (photos.length === 0) {
+      console.log(`skip   "${folder.name}": no images directly inside`);
+      continue;
+    }
+    const match = items.find((item) => sameTitle(item.title, folder.name) && !claimed.has(item.id));
+    if (match) {
+      claimed.add(match.id);
+      if (match.driveFolderId === folder.id) {
+        console.log(`skip   "${folder.name}": already linked`);
+      } else if (match.driveFolderId) {
+        console.log(`skip   "${folder.name}": item already has a different folder`);
+      } else {
+        const note =
+          match.status === "DONE"
+            ? ""
+            : ` (item is ${match.status}; gallery shows once it is Done)`;
+        console.log(`link   "${folder.name}" -> existing item, ${photos.length} photos${note}`);
+        if (apply) {
+          await prisma.bucketItem.update({
+            where: { id: match.id },
+            data: { driveFolderId: folder.id },
+          });
+        }
+        linked++;
+      }
+      continue;
+    }
+
+    const title = normalizeTitle(folder.name);
+    const doneAt = earliest(photos);
+    console.log(
+      `create "${title}": Done ${doneAt.toISOString().slice(0, 10)}, ${photos.length} photos`
+    );
+    if (apply) {
+      await prisma.bucketItem.create({
+        data: {
+          title,
+          status: "DONE",
+          doneAt,
+          driveFolderId: folder.id,
+          suggestedById: suggester.id,
+        },
+      });
+    }
+    created++;
+  }
+
+  console.log(`\n${apply ? "Applied" : "Would apply"}: ${linked} linked, ${created} created.`);
+  if (!apply) console.log("Nothing was changed. Re-run with --apply to write.");
+}
+
+main()
+  .catch((error) => {
+    console.error(String(error instanceof Error ? error.message : error));
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());
