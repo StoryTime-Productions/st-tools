@@ -4,7 +4,6 @@ import {
   disambiguate,
   groupByStatus,
   seasonLabel,
-  slotDateLabel,
   type BucketItemView,
   type BucketStatus,
 } from "@/lib/bucket-list-core";
@@ -14,8 +13,13 @@ export * from "@/lib/bucket-list-core";
 
 const itemInclude = {
   suggestedBy: { select: { name: true } },
-  hangout: {
+  // the item's current hangout: the newest one that was not cancelled
+  hangouts: {
+    where: { status: { not: "CANCELLED" as const } },
+    orderBy: { createdAt: "desc" as const },
+    take: 1,
     select: {
+      id: true,
       title: true,
       status: true,
       startSlot: true,
@@ -36,21 +40,22 @@ type ItemRow = {
   season: BucketItemView["season"];
   seasonYear: number | null;
   suggestedById: string | null;
-  hangoutId: string | null;
   driveFolderId: string | null;
   doneAt: Date | null;
   createdAt: Date;
   suggestedBy: { name: string | null } | null;
-  hangout: {
+  hangouts: {
+    id: string;
     title: string;
     status: HangoutStatus;
     startSlot: string | null;
     stops: { durationMinutes: number; arriveBy: string | null }[];
-  } | null;
+  }[];
   tags: { name: string }[];
 };
 
 function toView(row: ItemRow): BucketItemView {
+  const hangout = row.hangouts[0] ?? null;
   return {
     id: row.id,
     title: row.title,
@@ -60,9 +65,9 @@ function toView(row: ItemRow): BucketItemView {
     seasonYear: row.seasonYear,
     suggestedById: row.suggestedById,
     suggestedByName: row.suggestedBy?.name ?? null,
-    hangoutId: row.hangoutId,
-    hangoutTitle: row.hangout?.title ?? null,
-    hangoutEnded: row.hangout ? hangoutEnded(row.hangout, row.hangout.stops) : false,
+    hangoutId: hangout?.id ?? null,
+    hangoutTitle: hangout?.title ?? null,
+    hangoutEnded: hangout ? hangoutEnded(hangout, hangout.stops) : false,
     driveFolderId: row.driveFolderId,
     doneAt: row.doneAt,
     createdAt: row.createdAt,
@@ -81,25 +86,14 @@ export async function getBucketItem(id: string) {
   return row ? toView(row) : null;
 }
 
-/** Hangouts that can still take an item: not cancelled and not already linked (one item per hangout). */
-export async function getLinkableHangouts() {
-  const rows = await prisma.hangout.findMany({
-    where: { bucketItem: null, status: { not: "CANCELLED" } },
-    select: { id: true, title: true, startSlot: true },
-    orderBy: [{ title: "asc" }, { createdAt: "asc" }],
-  });
-  return disambiguate(
-    rows.map((row) => ({ id: row.id, title: row.title, detail: slotDateLabel(row.startSlot) }))
-  );
-}
-
-/** Items that can be linked from a hangout page: not done and not tied to another hangout. */
-export async function getUnlinkedBucketItems() {
+/** To do items an admin can plan a hangout from, for the create dialog. */
+export async function getPlannableItems() {
   const rows = await prisma.bucketItem.findMany({
-    where: { hangoutId: null, status: { not: "DONE" } },
+    where: { status: "TODO" },
     select: {
       id: true,
       title: true,
+      notes: true,
       season: true,
       seasonYear: true,
       suggestedBy: { select: { name: true } },
@@ -110,6 +104,7 @@ export async function getUnlinkedBucketItems() {
     rows.map((row) => ({
       id: row.id,
       title: row.title,
+      notes: row.notes,
       detail: [seasonLabel(row.season, row.seasonYear), `by ${row.suggestedBy?.name ?? "someone"}`]
         .filter(Boolean)
         .join(" · "),
@@ -117,8 +112,11 @@ export async function getUnlinkedBucketItems() {
   );
 }
 
-/** The item linked to a hangout, for the hangout page (Q4). */
+/** The item a hangout belongs to, for the hangout page. */
 export async function getBucketItemForHangout(hangoutId: string) {
-  const row = await prisma.bucketItem.findUnique({ where: { hangoutId }, include: itemInclude });
+  const row = await prisma.bucketItem.findFirst({
+    where: { hangouts: { some: { id: hangoutId } } },
+    include: itemInclude,
+  });
   return row ? toView(row) : null;
 }

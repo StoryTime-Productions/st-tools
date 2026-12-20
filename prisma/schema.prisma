@@ -318,10 +318,10 @@ model Hangout {
   stopRoute            Json?
   /**
    * The item this hangout belongs to; an item keeps its cancelled hangouts and can get a new one.
-   * Replaces BucketItem.hangoutId, which is dropped once the flow code uses this column.
+   * Required in the app flow; the column becomes NOT NULL once every hangout has an item.
    */
   bucketItemId         String?
-  item                 BucketItem?   @relation("HangoutToItem", fields: [bucketItemId], references: [id], onDelete: SetNull)
+  bucketItem           BucketItem?   @relation(fields: [bucketItemId], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -337,7 +337,6 @@ model Hangout {
   costs          HangoutCost[]
   notifications  HangoutNotification[]
   pendingUpdates HangoutPendingUpdate[]
-  bucketItem     BucketItem?
   events         HangoutEvent[]
   guests         HangoutGuest[]
 
@@ -389,13 +388,7 @@ model BucketItem {
   suggestedById String?
   suggestedBy   User?   @relation(fields: [suggestedById], references: [id], onDelete: SetNull)
 
-  /**
-   * At most one bucket-list item per hangout, so the hangout page can show "its" item.
-   */
-  hangoutId String?  @unique
-  hangout   Hangout? @relation(fields: [hangoutId], references: [id], onDelete: SetNull)
-
-  hangouts Hangout[] @relation("HangoutToItem")
+  hangouts Hangout[]
 
   tags Tag[]
 

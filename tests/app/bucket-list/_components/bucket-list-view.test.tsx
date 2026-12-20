@@ -40,7 +40,6 @@ describe("BucketListView", () => {
           DONE: [item("Skating", "DONE")],
         }}
         viewer={viewer}
-        hangouts={[]}
       />
     );
 
@@ -62,7 +61,6 @@ describe("BucketListView", () => {
       <BucketListView
         grouped={{ TODO: [item("Camping", "TODO")], IN_PLAN: [], DONE: [] }}
         viewer={{ id: "a", role: "ADMIN" }}
-        hangouts={[]}
       />
     );
 
@@ -73,9 +71,7 @@ describe("BucketListView", () => {
   });
 
   it("shows one page-level empty state when the list has no items", () => {
-    render(
-      <BucketListView grouped={{ TODO: [], IN_PLAN: [], DONE: [] }} viewer={viewer} hangouts={[]} />
-    );
+    render(<BucketListView grouped={{ TODO: [], IN_PLAN: [], DONE: [] }} viewer={viewer} />);
 
     expect(screen.getByRole("heading", { name: "The list is empty" })).toBeVisible();
     expect(screen.queryByText("Nothing in plan")).not.toBeInTheDocument();

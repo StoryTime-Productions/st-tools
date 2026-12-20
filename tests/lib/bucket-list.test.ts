@@ -131,6 +131,12 @@ describe("canManageItem", () => {
     expect(canManageItem(item, { id: "u2", role: "MEMBER" })).toBe(false);
   });
 
+  it("leaves a Done item to the admins, even for its suggester", () => {
+    const item = { suggestedById: "u1", status: "DONE" as const };
+    expect(canManageItem(item, { id: "u1", role: "MEMBER" })).toBe(false);
+    expect(canManageItem(item, { id: "u2", role: "ADMIN" })).toBe(true);
+  });
+
   it("leaves an item with a deleted suggester to admins", () => {
     const item = { suggestedById: null };
     expect(canManageItem(item, { id: "u1", role: "MEMBER" })).toBe(false);
@@ -179,26 +185,25 @@ describe("bucket list queries", () => {
     season: "SUMMER",
     seasonYear: 2027,
     suggestedById: "u1",
-    hangoutId: "h1",
     driveFolderId: "f1",
     doneAt: null,
     createdAt: new Date("2026-11-01T00:00:00Z"),
     suggestedBy: { name: "Alice" },
-    hangout: {
-      title: "Lake day",
-      status: "SCHEDULED",
-      startSlot: "2026-10-03T19:30",
-      stops: [{ durationMinutes: 120, arriveBy: null }],
-    },
+    hangouts: [
+      {
+        id: "h1",
+        title: "Lake day",
+        status: "SCHEDULED",
+        startSlot: "2026-10-03T19:30",
+        stops: [{ durationMinutes: 120, arriveBy: null }],
+      },
+    ],
     tags: [{ name: "outdoors" }, { name: "summer" }],
     ...over,
   });
 
-  async function load(
-    prismaOver: Record<string, unknown>,
-    hangoutOver: Record<string, unknown> = {}
-  ) {
-    const prisma = { bucketItem: prismaOver, hangout: hangoutOver };
+  async function load(prismaOver: Record<string, unknown>) {
+    const prisma = { bucketItem: prismaOver };
     vi.doMock("@/lib/prisma", () => ({ prisma }));
     return import("@/lib/bucket-list");
   }
@@ -208,7 +213,7 @@ describe("bucket list queries", () => {
       .fn()
       .mockResolvedValue([
         row(),
-        row({ id: "b2", status: "TODO", suggestedBy: null, hangout: null }),
+        row({ id: "b2", status: "TODO", suggestedBy: null, hangouts: [] }),
       ]);
     const { getBucketList } = await load({ findMany });
     const list = await getBucketList();
@@ -216,6 +221,7 @@ describe("bucket list queries", () => {
     expect(list.IN_PLAN[0]).toMatchObject({
       id: "b1",
       suggestedByName: "Alice",
+      hangoutId: "h1",
       hangoutTitle: "Lake day",
       hangoutEnded: true,
       tags: ["outdoors", "summer"],
@@ -223,6 +229,7 @@ describe("bucket list queries", () => {
     expect(list.TODO[0]).toMatchObject({
       id: "b2",
       suggestedByName: null,
+      hangoutId: null,
       hangoutTitle: null,
       hangoutEnded: false,
     });
@@ -235,51 +242,53 @@ describe("bucket list queries", () => {
     expect(await getBucketItem("nope")).toBeNull();
   });
 
-  it("finds the item linked to a hangout, or null", async () => {
-    const findUnique = vi.fn().mockResolvedValueOnce(row()).mockResolvedValueOnce(null);
-    const { getBucketItemForHangout } = await load({ findUnique });
-    expect(await getBucketItemForHangout("h1")).toMatchObject({ hangoutId: "h1" });
-    expect(findUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { hangoutId: "h1" } })
+  it("shows an item's current hangout: the newest one that was not cancelled", async () => {
+    const findMany = vi.fn().mockResolvedValue([row()]);
+    const { getBucketList } = await load({ findMany });
+    await getBucketList();
+    const include = findMany.mock.calls[0][0].include;
+    expect(include.hangouts).toMatchObject({
+      where: { status: { not: "CANCELLED" } },
+      orderBy: { createdAt: "desc" },
+      take: 1,
+    });
+  });
+
+  it("finds the item a hangout belongs to, or null", async () => {
+    const findFirst = vi.fn().mockResolvedValueOnce(row()).mockResolvedValueOnce(null);
+    const { getBucketItemForHangout } = await load({ findFirst });
+    expect(await getBucketItemForHangout("h1")).toMatchObject({ id: "b1", hangoutId: "h1" });
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { hangouts: { some: { id: "h1" } } } })
     );
     expect(await getBucketItemForHangout("h2")).toBeNull();
   });
 
-  it("lists the hangouts that can still take an item, and the items that can still be linked", async () => {
-    const hangoutFindMany = vi.fn().mockResolvedValue([
-      { id: "h1", title: "Lake day", startSlot: "2026-12-06T18:00" },
-      { id: "h2", title: "Lake day", startSlot: null },
-      { id: "h3", title: "Lake day", startSlot: null },
-    ]);
-    const itemFindMany = vi.fn().mockResolvedValue([
+  it("lists the To do items a hangout can be made from", async () => {
+    const findMany = vi.fn().mockResolvedValue([
       {
         id: "b1",
         title: "Camping",
+        notes: "tent",
         season: "SUMMER",
         seasonYear: 2027,
         suggestedBy: { name: "Alice" },
       },
-      { id: "b2", title: "Camping", season: null, seasonYear: null, suggestedBy: null },
+      {
+        id: "b2",
+        title: "Camping",
+        notes: null,
+        season: null,
+        seasonYear: null,
+        suggestedBy: null,
+      },
     ]);
-    const { getLinkableHangouts, getUnlinkedBucketItems } = await load(
-      { findMany: itemFindMany },
-      { findMany: hangoutFindMany }
-    );
+    const { getPlannableItems } = await load({ findMany });
 
-    expect(await getLinkableHangouts()).toEqual([
-      { id: "h1", title: "Lake day", detail: "Sun, Dec 6" },
-      { id: "h2", title: "Lake day", detail: "No date yet (1 of 2)" },
-      { id: "h3", title: "Lake day", detail: "No date yet (2 of 2)" },
+    expect(await getPlannableItems()).toEqual([
+      { id: "b1", title: "Camping", notes: "tent", detail: "Summer 2027 · by Alice" },
+      { id: "b2", title: "Camping", notes: null, detail: "by someone" },
     ]);
-    expect(hangoutFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { bucketItem: null, status: { not: "CANCELLED" } } })
-    );
-    expect(await getUnlinkedBucketItems()).toEqual([
-      { id: "b1", title: "Camping", detail: "Summer 2027 · by Alice" },
-      { id: "b2", title: "Camping", detail: "by someone" },
-    ]);
-    expect(itemFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { hangoutId: null, status: { not: "DONE" } } })
-    );
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { status: "TODO" } }));
   });
 });

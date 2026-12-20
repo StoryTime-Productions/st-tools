@@ -45,7 +45,7 @@ beforeAll(() => {
 
 describe("HubAdminActions", () => {
   it("shows both creates, the desktop manage button and the phone menu trigger", () => {
-    render(<HubAdminActions initiatives={[]} />);
+    render(<HubAdminActions initiatives={[]} items={[]} />);
 
     expect(screen.getByRole("button", { name: "New hangout" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "New project" })).toBeInTheDocument();
@@ -54,7 +54,7 @@ describe("HubAdminActions", () => {
   });
 
   it("opens the initiatives dialog from the desktop button and returns focus to it", async () => {
-    render(<HubAdminActions initiatives={[]} />);
+    render(<HubAdminActions initiatives={[]} items={[]} />);
     const manage = screen.getByRole("button", { name: "Manage initiatives" });
 
     manage.focus();
@@ -65,7 +65,7 @@ describe("HubAdminActions", () => {
   });
 
   it("opens the initiatives dialog from the phone menu and returns focus to its trigger", async () => {
-    render(<HubAdminActions initiatives={[]} />);
+    render(<HubAdminActions initiatives={[]} items={[]} />);
     const more = screen.getByRole("button", { name: "More admin actions" });
 
     fireEvent.keyDown(more, { key: "Enter" });

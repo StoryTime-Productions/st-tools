@@ -128,9 +128,17 @@ interface Actor {
   role: "ADMIN" | "MEMBER";
 }
 
-/** Any member can add and tick Done; only the suggester or an admin edits or deletes (Q2). */
-export function canManageItem(item: { suggestedById: string | null }, actor: Actor) {
-  return actor.role === "ADMIN" || (item.suggestedById !== null && item.suggestedById === actor.id);
+/**
+ * Any member can add an item; only the suggester or an admin edits or deletes one, and once an item
+ * is Done only an admin does (its details are the record of the event).
+ */
+export function canManageItem(
+  item: { suggestedById: string | null; status?: BucketStatus },
+  actor: Actor
+) {
+  if (actor.role === "ADMIN") return true;
+  if (item.status === "DONE") return false;
+  return item.suggestedById !== null && item.suggestedById === actor.id;
 }
 
 /** The list page columns, oldest first inside each; Done is newest first. */

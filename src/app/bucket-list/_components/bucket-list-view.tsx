@@ -1,7 +1,6 @@
 import { ListChecks } from "lucide-react";
 import { BucketItemCard } from "@/app/bucket-list/_components/bucket-item-card";
 import { BucketItemDialog } from "@/app/bucket-list/_components/bucket-item-dialog";
-import type { HangoutOption } from "@/app/bucket-list/_components/bucket-link-dialog";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   BUCKET_STATUSES,
@@ -16,9 +15,12 @@ export interface BucketViewer {
 }
 
 const EMPTY_COPY: Record<BucketStatus, { title: string; hint: string }> = {
-  TODO: { title: "Nothing to do yet", hint: "Add the first idea with the button above." },
+  TODO: {
+    title: "Nothing to do yet",
+    hint: "Add the first idea with the button above. An admin plans these into hangouts.",
+  },
   IN_PLAN: { title: "Nothing in plan", hint: "Items being planned as a hangout show up here." },
-  DONE: { title: "Nothing done yet", hint: "Tick an item once it has happened." },
+  DONE: { title: "Nothing done yet", hint: "Items land here once their hangout has happened." },
 };
 
 function EmptyColumn({ status }: { status: BucketStatus }) {
@@ -39,11 +41,9 @@ function EmptyColumn({ status }: { status: BucketStatus }) {
 export function BucketListView({
   grouped,
   viewer,
-  hangouts,
 }: {
   grouped: Record<BucketStatus, BucketItemView[]>;
   viewer: BucketViewer;
-  hangouts: HangoutOption[];
 }) {
   const total = BUCKET_STATUSES.reduce((sum, status) => sum + grouped[status].length, 0);
 
@@ -53,7 +53,7 @@ export function BucketListView({
         <div className="space-y-1">
           <h1 className="text-xl font-semibold tracking-tight">The bucket list</h1>
           <p className="text-muted-foreground text-sm">
-            Things the group wants to do. Anyone can add one or tick it done.
+            Things the group wants to do. Anyone can add one; an admin turns it into a hangout.
           </p>
         </div>
         <BucketItemDialog />
@@ -90,7 +90,7 @@ export function BucketListView({
                 <ul className="space-y-3">
                   {grouped[status].map((item) => (
                     <li key={item.id}>
-                      <BucketItemCard item={item} viewer={viewer} hangouts={hangouts} />
+                      <BucketItemCard item={item} viewer={viewer} />
                     </li>
                   ))}
                 </ul>
