@@ -119,6 +119,11 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
     </p>
   );
   const showItinerary = canEdit || hangout.stops.length > 0;
+  // An ended event with no located stop and no rides (a backfilled one) has no map or carpools to show.
+  const showMapAndRides =
+    hangout.stops.some((stop) => stop.lat !== null && stop.lon !== null) ||
+    hangout.cars.length > 0 ||
+    hangout.transit.length > 0;
   const jumps = [
     ended && showCosts ? ["#costs", "Costs"] : null,
     collecting || hasDates ? ["#availability", "Availability"] : null,
@@ -369,7 +374,7 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
         </Card>
       ) : null}
 
-      {hangout.status === "SCHEDULED" ? (
+      {hangout.status === "SCHEDULED" && (showMapAndRides || !ended) ? (
         <Card id="commute" className="border-border/70 bg-background/85 rounded-3xl shadow-none">
           <CardHeader>
             <CardTitle className="text-base">Commute map</CardTitle>
@@ -393,7 +398,7 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
         </Card>
       ) : null}
 
-      {hangout.status === "SCHEDULED" ? (
+      {hangout.status === "SCHEDULED" && (showMapAndRides || !ended) ? (
         <Card id="carpools" className="border-border/70 bg-background/85 rounded-3xl shadow-none">
           <CardHeader className="flex flex-row items-center justify-between gap-2">
             <CardTitle className="text-base">Carpools</CardTitle>

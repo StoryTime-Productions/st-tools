@@ -697,6 +697,38 @@ describe("hub pages", () => {
     expect(screen.getByTestId("bucket-link")).toHaveTextContent("Camping");
   });
 
+  it("hides the commute map and carpools on an ended event with no located stop and no rides", async () => {
+    const { HangoutPage, getCurrentUser, hangouts } = await loadHub();
+    const params = () => ({ params: Promise.resolve({ hangoutId: "h1" }) });
+    getCurrentUser.mockResolvedValue(admin);
+    const imported = {
+      ...HANGOUT,
+      status: "SCHEDULED",
+      phase: "DONE",
+      startSlot: "2021-06-06T12:00",
+      availabilityDates: ["2021-06-06"],
+      stops: [
+        { id: "s1", title: "Park", lat: null, lon: null, durationMinutes: 60, arriveBy: null },
+      ],
+    };
+
+    hangouts.getHangoutDetail.mockResolvedValueOnce(imported);
+    const hidden = render(await HangoutPage(params()));
+    expect(screen.queryByText("Commute map")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("carpools")).not.toBeInTheDocument();
+    hidden.unmount();
+
+    hangouts.getHangoutDetail.mockResolvedValueOnce({
+      ...imported,
+      stops: [
+        { id: "s1", title: "Park", lat: 45.5, lon: -73.6, durationMinutes: 60, arriveBy: null },
+      ],
+    });
+    render(await HangoutPage(params()));
+    expect(screen.getByText("Commute map")).toBeInTheDocument();
+    expect(screen.getByTestId("carpools")).toBeInTheDocument();
+  });
+
   it("keeps an ended hangout readable, with an unpaid badge until settled", async () => {
     const { HangoutPage, getCurrentUser, hangouts } = await loadHub();
     const params = () => ({ params: Promise.resolve({ hangoutId: "h1" }) });

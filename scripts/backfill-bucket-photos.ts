@@ -2,18 +2,38 @@
  * Backfill the ST-uff photo gallery from existing Drive albums.
  *
  * Every subfolder of the group's photo folder is matched to a bucket-list item by title (ignoring
- * case and extra spaces). A match gets its `driveFolderId` set; no match creates a Done item named
- * after the folder, dated from the earliest photo. Folders with no images are skipped.
+ * case and extra spaces). A match gets its `driveFolderId` set; no match creates a Done item.
+ * An album named "Title @ Place - 8th of March 2026" gives the item that title, the date (with its
+ * season and year) and a "Where:" note; any other name is the title as is, dated from the earliest
+ * photo. Folders with no images are skipped, as is any folder named with --skip.
+ *
+ * The standard album name is "2026-03-08 Title @ Place". A "description" Google Doc (or description.txt) inside the folder with a
+ * "With: A, B" line and a "Notes: ..." line adds both to the item's notes; --people <file.json>
+ * ({"<item title>": ["Name", ...]}) overrides the With line.
+ *
+ * A new item also gets a real hangout, already past: Scheduled on the event date, one stop for the
+ * place (no coordinates, so no map), the people from the With line as attendees when a member has
+ * exactly that display name (case ignored, never guessed) and as guests otherwise, and a single
+ * "Imported from the photo album" entry on its timeline. The dry run prints every name match.
  *
  * Dry run by default: prints the plan and changes nothing. Add --apply to write.
  *
  * Usage (the key stays outside the repo; DATABASE_URL comes from .env, so check which database it is):
  *   DRIVE_SA_KEY_FILE=C:/path/key.json DRIVE_FOLDER_ID=<st-uff folder id> \
- *     pnpm backfill:photos --suggester you@example.com [--apply]
+ *     pnpm backfill:photos --suggester you@example.com [--people people.json] [--skip "Folder name"] [--apply]
  */
 import { createSign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { normalizeTitle } from "../src/lib/bucket-list-core";
+import {
+  backfillNotes,
+  backfillSlot,
+  matchPeople,
+  parseEventFolder,
+  parseDescription,
+  seasonOf,
+} from "../src/lib/bucket-list-backfill";
+import { logHangoutEvent } from "../src/lib/hangout-events";
 import { prisma } from "../src/lib/prisma";
 
 interface ServiceAccountKey {
@@ -30,7 +50,11 @@ interface DriveFile {
 }
 
 const apply = process.argv.includes("--apply");
-const suggesterEmail = process.argv[process.argv.indexOf("--suggester") + 1];
+const flagValues = (flag: string) =>
+  process.argv.flatMap((arg, i) => (arg === flag ? [process.argv[i + 1]] : []));
+const suggesterEmail = flagValues("--suggester")[0];
+const skipped = new Set(flagValues("--skip").map((name) => name.toLowerCase()));
+const peopleFile = flagValues("--people")[0];
 const keyFile = process.env.DRIVE_SA_KEY_FILE;
 const rootId = process.env.DRIVE_FOLDER_ID;
 if (!keyFile || !rootId || !suggesterEmail?.includes("@")) {
@@ -41,6 +65,11 @@ if (!keyFile || !rootId || !suggesterEmail?.includes("@")) {
 }
 
 const key = JSON.parse(readFileSync(keyFile, "utf8")) as ServiceAccountKey;
+const people = new Map(
+  Object.entries(
+    peopleFile ? (JSON.parse(readFileSync(peopleFile, "utf8")) as Record<string, string[]>) : {}
+  ).map(([title, names]) => [normalizeTitle(title).toLowerCase(), names])
+);
 const b64 = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
 async function accessToken() {
@@ -96,6 +125,28 @@ async function list(token: string, parent: string, mime: "folder" | "image"): Pr
   return files;
 }
 
+/** The text of a folder's "description" file (a Google Doc, or a plain description.txt), or "" when it has none. */
+async function readDescription(token: string, folder: string): Promise<string> {
+  const params = new URLSearchParams({
+    q: `'${folder}' in parents and trashed = false and (name = 'description' or name = 'description.txt')`,
+    fields: "files(id,mimeType)",
+    supportsAllDrives: "true",
+    includeItemsFromAllDrives: "true",
+  });
+  const headers = { Authorization: `Bearer ${token}` };
+  const found = await fetch(`https://www.googleapis.com/drive/v3/files?${params}`, { headers });
+  if (!found.ok) throw new Error(`Drive list failed for ${folder}: ${found.status}`);
+  const file = ((await found.json()) as { files: { id: string; mimeType: string }[] }).files[0];
+  if (!file) return "";
+  const isDoc = file.mimeType === "application/vnd.google-apps.document";
+  const url = isDoc
+    ? `https://www.googleapis.com/drive/v3/files/${file.id}/export?mimeType=text/plain`
+    : `https://www.googleapis.com/drive/v3/files/${file.id}?alt=media`;
+  const body = await fetch(url, { headers });
+  if (!body.ok) throw new Error(`Could not read the description in ${folder}: ${body.status}`);
+  return body.text();
+}
+
 /** The earliest photo date: EXIF time when Drive has it ("2024:07:14 12:00:00"), else upload time. */
 function earliest(photos: DriveFile[]): Date {
   const dates = photos
@@ -125,6 +176,7 @@ async function main() {
   const items = await prisma.bucketItem.findMany({
     select: { id: true, title: true, status: true, driveFolderId: true },
   });
+  const users = await prisma.user.findMany({ select: { id: true, name: true } });
   const claimed = new Set<string>();
 
   console.log(
@@ -134,12 +186,17 @@ async function main() {
   let created = 0;
 
   for (const folder of folders) {
+    if (skipped.has(folder.name.toLowerCase())) {
+      console.log(`skip   "${folder.name}": named with --skip`);
+      continue;
+    }
+    const event = parseEventFolder(folder.name);
     const photos = await list(token, folder.id, "image");
     if (photos.length === 0) {
       console.log(`skip   "${folder.name}": no images directly inside`);
       continue;
     }
-    const match = items.find((item) => sameTitle(item.title, folder.name) && !claimed.has(item.id));
+    const match = items.find((item) => sameTitle(item.title, event.title) && !claimed.has(item.id));
     if (match) {
       claimed.add(match.id);
       if (match.driveFolderId === folder.id) {
@@ -163,20 +220,73 @@ async function main() {
       continue;
     }
 
-    const title = normalizeTitle(folder.name);
-    const doneAt = earliest(photos);
+    const doneAt = event.date ?? earliest(photos);
+    const description = parseDescription(await readDescription(token, folder.id));
+    const withWho = people.get(event.title.toLowerCase()) ?? description.people;
+    const notes = backfillNotes(event.place, withWho, description.note);
+    const when = event.date ? seasonOf(event.date) : { season: null, seasonYear: null };
+    const matches = matchPeople(withWho, users);
+    const attendeeIds = [
+      ...new Set(matches.flatMap((match) => (match.userId ? [match.userId] : []))),
+    ];
+    const guests = matches.filter((match) => !match.userId).map((match) => match.name);
     console.log(
-      `create "${title}": Done ${doneAt.toISOString().slice(0, 10)}, ${photos.length} photos`
+      `create "${event.title}": Done ${doneAt.toISOString().slice(0, 10)}${event.date ? "" : " (from photos)"}, ` +
+        `${photos.length} photos${notes ? `, notes: ${notes.split("\n").join(" | ")}` : ""}`
     );
+    for (const match of matches) {
+      console.log(
+        `         ${match.name} -> ${
+          match.userId
+            ? `member ${match.userName}`
+            : match.ambiguous
+              ? "guest (two members share that name)"
+              : "guest (no member by that name)"
+        }`
+      );
+    }
     if (apply) {
-      await prisma.bucketItem.create({
-        data: {
-          title,
-          status: "DONE",
-          doneAt,
-          driveFolderId: folder.id,
-          suggestedById: suggester.id,
-        },
+      const hangoutId = await prisma.$transaction(async (tx) => {
+        const item = await tx.bucketItem.create({
+          data: {
+            title: event.title,
+            notes,
+            ...when,
+            status: "DONE",
+            doneAt,
+            driveFolderId: folder.id,
+            suggestedById: suggester.id,
+          },
+        });
+        const hangout = await tx.hangout.create({
+          data: {
+            title: event.title,
+            description: description.note,
+            status: "SCHEDULED",
+            startSlot: backfillSlot(doneAt),
+            bucketItemId: item.id,
+            stops: {
+              create: {
+                position: 0,
+                type: "LOCATION",
+                title: event.place ?? event.title,
+                address: event.place,
+                durationMinutes: 60,
+              },
+            },
+            attendees: { create: attendeeIds.map((userId) => ({ userId, status: "GOING" })) },
+            guests: { create: guests.map((name) => ({ name })) },
+          },
+          select: { id: true },
+        });
+        return hangout.id;
+      });
+      await logHangoutEvent({
+        hangoutId,
+        actorId: null,
+        kind: "import.album",
+        summary: "Imported from the photo album",
+        after: { folder: folder.name },
       });
     }
     created++;

@@ -33,6 +33,7 @@ export const HANGOUT_EVENT_KINDS = [
   "lifecycle.cancelled",
   "lifecycle.done",
   "lifecycle.folder",
+  "import.album",
 ] as const;
 
 export type HangoutEventKind = (typeof HANGOUT_EVENT_KINDS)[number];
