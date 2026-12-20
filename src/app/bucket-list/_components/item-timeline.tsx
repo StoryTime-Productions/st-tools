@@ -125,7 +125,7 @@ export function ItemTimeline({ entries }: { entries: TimelineEntryView[] }) {
     <div>
       {groupByDay(entries).map(({ day, entries: dayEntries }) => (
         <section key={day} aria-label={day}>
-          <h4 className="bg-background/95 text-muted-foreground sticky top-0 z-10 py-1.5 text-xs font-medium uppercase">
+          <h4 className="text-muted-foreground py-1.5 text-xs font-medium tracking-wide uppercase">
             {day}
           </h4>
           <ol className="relative space-y-3 pb-3">

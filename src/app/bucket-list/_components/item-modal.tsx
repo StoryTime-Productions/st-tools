@@ -54,34 +54,17 @@ function Details({ item }: { item: BucketItemView }) {
   const season = seasonLabel(item.season, item.seasonYear);
   return (
     <div className="space-y-5 p-5">
-      <div className="space-y-2 pr-8">
-        <DialogTitle className="text-xl leading-snug break-words">{item.title}</DialogTitle>
-        <DialogDescription asChild>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <Badge variant="outline">{statusLabel(item.status)}</Badge>
-            {item.doneAt ? <span>{DATE.format(new Date(item.doneAt))}</span> : null}
-            {item.place ? (
-              <span className="inline-flex items-center gap-1">
-                <MapPin aria-hidden="true" className="size-3.5" />
-                {item.place}
-              </span>
-            ) : null}
-            {season ? <span>{season}</span> : null}
-          </div>
-        </DialogDescription>
-      </div>
-
-      {(item.description ?? item.notes) ? (
-        <p className="text-sm leading-6 break-words whitespace-pre-line">
-          {item.description ?? item.notes}
-        </p>
-      ) : null}
-
-      <People item={item} />
-
-      <div className="flex flex-wrap gap-2">
+      <div className="flex items-start justify-between gap-3">
+        <DialogTitle className="min-w-0 flex-1 text-xl leading-snug break-words">
+          {item.title}
+        </DialogTitle>
         {item.hangoutId ? (
-          <Button variant="outline" size="sm" className="gap-1.5 max-md:h-11" asChild>
+          <Button
+            variant="outline"
+            size="sm"
+            className="shrink-0 gap-1.5 max-md:mr-8 max-md:h-11"
+            asChild
+          >
             <Link href={`/hub/hangouts/${item.hangoutId}`}>
               <CalendarDays aria-hidden="true" className="size-3.5" />
               Open hangout
@@ -90,6 +73,27 @@ function Details({ item }: { item: BucketItemView }) {
           </Button>
         ) : null}
       </div>
+      <DialogDescription asChild>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Badge variant="outline">{statusLabel(item.status)}</Badge>
+          {item.doneAt ? <span>{DATE.format(new Date(item.doneAt))}</span> : null}
+          {item.place ? (
+            <span className="inline-flex items-center gap-1">
+              <MapPin aria-hidden="true" className="size-3.5" />
+              {item.place}
+            </span>
+          ) : null}
+          {season ? <span>{season}</span> : null}
+        </div>
+      </DialogDescription>
+
+      {(item.description ?? item.notes) ? (
+        <p className="text-sm leading-6 break-words whitespace-pre-line">
+          {item.description ?? item.notes}
+        </p>
+      ) : null}
+
+      <People item={item} />
 
       {item.status === "DONE" && item.driveFolderId ? (
         <BucketGallery itemId={item.id} itemTitle={item.title} />
@@ -122,6 +126,16 @@ export function ItemModal({
       <DialogContent
         className="h-[min(86dvh,760px)] max-w-5xl gap-0 overflow-hidden p-0 sm:max-w-5xl"
         data-testid="item-modal"
+        onCloseAutoFocus={(event) => {
+          // the modal has no trigger, so hand focus back to the card link that opened it
+          const opener = document.querySelector<HTMLElement>(
+            `[data-item-link="${item.id}"], a[href*="item=${item.id}"]`
+          );
+          if (opener) {
+            event.preventDefault();
+            opener.focus();
+          }
+        }}
       >
         <div className="grid min-h-0 md:grid-cols-[1fr_380px]">
           <ScrollArea className="min-h-0 max-md:max-h-[calc(86dvh-2rem)]">

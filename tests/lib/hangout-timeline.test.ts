@@ -76,7 +76,7 @@ describe("getItemTimeline", () => {
         id: "e2",
         at: new Date("2026-12-20T14:00:00Z"),
         kind: "costs.edited",
-        summary: "Bob edited Dinner",
+        summary: "{actor} edited Dinner",
         before: { title: "Dinner", amountCents: 18000 },
         after: { title: "Dinner", amountCents: 21240 },
         actor: { id: "u1", name: null, email: "bob@x.test", avatarUrl: "https://x.test/a.png" },
@@ -94,6 +94,7 @@ describe("getItemTimeline", () => {
       detail: null,
     });
     expect(entries[1]).toMatchObject({
+      summary: "bob edited Dinner",
       family: "Costs",
       actor: { id: "u1", name: "bob", avatarUrl: "https://x.test/a.png" },
       discordUrl: null,

@@ -33,7 +33,7 @@ export async function getItemTimeline(itemId: string): Promise<TimelineEntryView
       at: row.at.toISOString(),
       kind: row.kind,
       family: timelineFamily(row.kind),
-      summary: row.summary,
+      summary: row.summary.replaceAll("{actor}", row.actor ? personName(row.actor) : "Someone"),
       actor: row.actor
         ? { id: row.actor.id, name: personName(row.actor), avatarUrl: row.actor.avatarUrl }
         : null,
