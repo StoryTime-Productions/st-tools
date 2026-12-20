@@ -219,6 +219,10 @@ export function HangoutDialog({
             />
           </div>
 
+          {!hangout && items.length > 0 && !itemId ? (
+            <p className="text-muted-foreground text-sm">Pick an item to continue.</p>
+          ) : null}
+
           <DialogFooter
             showCloseButton
             className="bg-background before:from-background sticky bottom-0 -mx-6 -mb-6 border-t px-6 py-4 before:pointer-events-none before:absolute before:inset-x-0 before:-top-8 before:h-8 before:bg-gradient-to-t before:to-transparent"

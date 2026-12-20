@@ -15,7 +15,10 @@ export interface BucketViewer {
 }
 
 const EMPTY_COPY: Record<BucketStatus, { title: string; hint: string }> = {
-  TODO: { title: "Nothing to do yet", hint: "Add the first idea with the button above." },
+  TODO: {
+    title: "Nothing to do yet",
+    hint: "Add the first idea with the button above. An admin plans these into hangouts.",
+  },
   IN_PLAN: { title: "Nothing in plan", hint: "Items being planned as a hangout show up here." },
   DONE: { title: "Nothing done yet", hint: "Items land here once their hangout has happened." },
 };
