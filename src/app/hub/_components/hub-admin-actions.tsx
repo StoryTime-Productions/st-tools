@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { MoreHorizontal, Settings2 } from "lucide-react";
-import { HangoutDialog } from "@/app/hub/_components/hangout-dialog";
+import { HangoutDialog, type PlannableItem } from "@/app/hub/_components/hangout-dialog";
 import { ManageInitiativesDialog } from "@/app/hub/_components/manage-initiatives-dialog";
 import { NewProjectDialog } from "@/app/hub/_components/new-project-dialog";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,13 @@ import type { InitiativeOption } from "@/lib/hub";
  * "Manage initiatives" moves into a menu; from md up it is a plain button between them. Both entry
  * points open the one dialog, which lives out here so it survives the menu closing.
  */
-export function HubAdminActions({ initiatives }: { initiatives: InitiativeOption[] }) {
+export function HubAdminActions({
+  initiatives,
+  items,
+}: {
+  initiatives: InitiativeOption[];
+  items: PlannableItem[];
+}) {
   const [initiativesOpen, setInitiativesOpen] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
   const moreTrigger = useRef<HTMLButtonElement>(null);
@@ -27,7 +33,7 @@ export function HubAdminActions({ initiatives }: { initiatives: InitiativeOption
   return (
     <div className="flex items-center gap-2 md:flex-wrap md:justify-end">
       <div className="max-md:flex-1 max-md:[&_button]:w-full">
-        <HangoutDialog />
+        <HangoutDialog items={items} />
       </div>
       <Button
         type="button"
