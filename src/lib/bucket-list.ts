@@ -4,9 +4,13 @@ import {
   disambiguate,
   groupByStatus,
   seasonLabel,
+  noteProse,
+  noteWhere,
   type BucketItemView,
+  type BucketPerson,
   type BucketStatus,
 } from "@/lib/bucket-list-core";
+import { listFolderPhotos } from "@/lib/drive";
 import { hangoutEnded } from "@/lib/lifecycle";
 
 export * from "@/lib/bucket-list-core";
@@ -21,12 +25,18 @@ const itemInclude = {
     select: {
       id: true,
       title: true,
+      description: true,
       status: true,
       startSlot: true,
       stops: {
-        select: { durationMinutes: true, arriveBy: true },
+        select: { durationMinutes: true, arriveBy: true, type: true, title: true },
         orderBy: { position: "asc" as const },
       },
+      attendees: {
+        where: { status: "GOING" as const },
+        select: { user: { select: { name: true, email: true, avatarUrl: true } } },
+      },
+      guests: { select: { name: true }, orderBy: { createdAt: "asc" as const } },
     },
   },
   tags: { select: { name: true }, orderBy: { name: "asc" as const } },
@@ -41,18 +51,34 @@ type ItemRow = {
   seasonYear: number | null;
   suggestedById: string | null;
   driveFolderId: string | null;
+  coverFileId: string | null;
   doneAt: Date | null;
   createdAt: Date;
   suggestedBy: { name: string | null } | null;
   hangouts: {
     id: string;
     title: string;
+    description: string | null;
     status: HangoutStatus;
     startSlot: string | null;
-    stops: { durationMinutes: number; arriveBy: string | null }[];
+    stops: { durationMinutes: number; arriveBy: string | null; type: string; title: string }[];
+    attendees: { user: { name: string | null; email: string; avatarUrl: string | null } }[];
+    guests: { name: string }[];
   }[];
   tags: { name: string }[];
 };
+
+function peopleOf(hangout: ItemRow["hangouts"][number] | null): BucketPerson[] {
+  if (!hangout) return [];
+  return [
+    ...hangout.attendees.map(({ user }) => ({
+      name: user.name ?? user.email.split("@")[0],
+      avatarUrl: user.avatarUrl,
+      member: true,
+    })),
+    ...hangout.guests.map((guest) => ({ name: guest.name, avatarUrl: null, member: false })),
+  ];
+}
 
 function toView(row: ItemRow): BucketItemView {
   const hangout = row.hangouts[0] ?? null;
@@ -69,6 +95,12 @@ function toView(row: ItemRow): BucketItemView {
     hangoutTitle: hangout?.title ?? null,
     hangoutEnded: hangout ? hangoutEnded(hangout, hangout.stops) : false,
     driveFolderId: row.driveFolderId,
+    coverFileId: row.coverFileId,
+    photoCount: null,
+    firstPhotoId: null,
+    place: hangout?.stops.find((stop) => stop.type !== "COMMUTE")?.title ?? noteWhere(row.notes),
+    description: hangout?.description ?? noteProse(row.notes),
+    people: peopleOf(hangout),
     doneAt: row.doneAt,
     createdAt: row.createdAt,
     tags: row.tags.map((tag) => tag.name),
@@ -79,6 +111,24 @@ function toView(row: ItemRow): BucketItemView {
 export async function getBucketList() {
   const rows = await prisma.bucketItem.findMany({ include: itemInclude });
   return groupByStatus(rows.map(toView));
+}
+
+/**
+ * Looks in each Done item's Drive folder so the card knows its cover and photo count before it
+ * paints, and never changes height afterwards. A folder that cannot be read counts as no photos.
+ */
+export async function withPhotoCovers(
+  grouped: Record<BucketStatus, BucketItemView[]>
+): Promise<Record<BucketStatus, BucketItemView[]>> {
+  const done = await Promise.all(
+    grouped.DONE.map(async (item) => {
+      if (!item.driveFolderId) return item;
+      const result = await listFolderPhotos(item.driveFolderId);
+      const photos = result.state === "ok" ? result.photos : [];
+      return { ...item, photoCount: photos.length, firstPhotoId: photos[0]?.id ?? null };
+    })
+  );
+  return { ...grouped, DONE: done };
 }
 
 export async function getBucketItem(id: string) {

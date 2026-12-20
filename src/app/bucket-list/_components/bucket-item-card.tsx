@@ -16,8 +16,8 @@ import {
 import { toast } from "sonner";
 import { deleteBucketItemAction } from "@/app/actions/bucket-list";
 import type { BucketViewer } from "@/app/bucket-list/_components/bucket-list-view";
-import { BucketGallery } from "@/app/bucket-list/_components/bucket-gallery";
 import { BucketItemDialog } from "@/app/bucket-list/_components/bucket-item-dialog";
+import { DoneCard } from "@/app/bucket-list/_components/done-card";
 import { HangoutDialog } from "@/app/hub/_components/hangout-dialog";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -38,14 +38,6 @@ import {
 } from "@/lib/bucket-list-core";
 import { projectInitials } from "@/lib/hub-format";
 import { cn } from "@/lib/utils";
-
-function shortDate(date: Date) {
-  return new Date(date).toLocaleDateString("en-CA", {
-    month: "short",
-    day: "numeric",
-    timeZone: "America/Toronto",
-  });
-}
 
 const STATUS_ICON: Record<BucketStatus, typeof Circle> = {
   TODO: Circle,
@@ -95,12 +87,80 @@ export function BucketItemCard({ item, viewer }: { item: BucketItemView; viewer:
     });
   }
 
+  const menu =
+    canManage || canPlan ? (
+      <>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              ref={menuButton}
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={`Actions for ${item.title}`}
+              disabled={isPending}
+              className="size-11 shrink-0 rounded-2xl sm:size-9"
+            >
+              <MoreHorizontal aria-hidden="true" className="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {canPlan ? (
+              <DropdownMenuItem className="max-md:min-h-11" onSelect={() => setPlanning(true)}>
+                <CalendarPlus aria-hidden="true" />
+                Plan a hangout
+              </DropdownMenuItem>
+            ) : null}
+            {canManage ? (
+              <>
+                <DropdownMenuItem className="max-md:min-h-11" onSelect={() => setEditing(true)}>
+                  <Pencil aria-hidden="true" />
+                  Edit
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  variant="destructive"
+                  className="max-md:min-h-11"
+                  onSelect={handleDelete}
+                >
+                  <Trash2 aria-hidden="true" />
+                  Delete
+                </DropdownMenuItem>
+              </>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {/* mounted only while open, so every open starts from the saved item */}
+        {editing ? <BucketItemDialog item={item} open onOpenChange={handleEditOpenChange} /> : null}
+        {planning ? (
+          <HangoutDialog
+            open
+            onOpenChange={handlePlanOpenChange}
+            initialItemId={item.id}
+            items={[{ id: item.id, title: item.title, notes: item.notes, detail: "" }]}
+          />
+        ) : null}
+      </>
+    ) : null;
+
+  if (done) {
+    return (
+      <>
+        <DoneCard
+          item={item}
+          href={item.hangoutId ? `/hub/hangouts/${item.hangoutId}` : null}
+          actions={menu}
+        />
+        {confirmDialog}
+      </>
+    );
+  }
+
   return (
     <article className="border-border/70 bg-background/85 flex items-start gap-1 rounded-3xl border p-3 pr-2">
       <div
         className={cn(
           "flex size-11 shrink-0 items-center justify-center sm:size-9",
-          done ? "text-primary" : "text-muted-foreground"
+          "text-muted-foreground"
         )}
       >
         <StatusIcon aria-hidden="true" className="size-5" />
@@ -108,9 +168,7 @@ export function BucketItemCard({ item, viewer }: { item: BucketItemView; viewer:
       </div>
 
       <div className="min-w-0 flex-1 space-y-2 py-1.5">
-        <h3 className={cn("font-medium break-words", done && "text-muted-foreground line-through")}>
-          {item.title}
-        </h3>
+        <h3 className="font-medium break-words">{item.title}</h3>
         {item.notes ? (
           <p className="text-sm leading-6 break-words whitespace-pre-line">{item.notes}</p>
         ) : null}
@@ -123,9 +181,6 @@ export function BucketItemCard({ item, viewer }: { item: BucketItemView; viewer:
             <span className="sr-only">Hangout: </span>
             {item.hangoutTitle ?? "Hangout"}
           </Link>
-        ) : null}
-        {done && item.driveFolderId ? (
-          <BucketGallery itemId={item.id} itemTitle={item.title} />
         ) : null}
         {season || item.tags.length > 0 ? (
           <div className="flex flex-wrap items-center gap-1.5">
@@ -149,68 +204,11 @@ export function BucketItemCard({ item, viewer }: { item: BucketItemView; viewer:
               {projectInitials(item.suggestedByName ?? "?")}
             </AvatarFallback>
           </Avatar>
-          <span>
-            {item.suggestedByName ?? "Someone"}
-            {done && item.doneAt ? ` · done ${shortDate(item.doneAt)}` : ""}
-          </span>
+          <span>{item.suggestedByName ?? "Someone"}</span>
         </p>
       </div>
 
-      {canManage || canPlan ? (
-        <>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                ref={menuButton}
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={`Actions for ${item.title}`}
-                disabled={isPending}
-                className="size-11 shrink-0 rounded-2xl sm:size-9"
-              >
-                <MoreHorizontal aria-hidden="true" className="size-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {canPlan ? (
-                <DropdownMenuItem className="max-md:min-h-11" onSelect={() => setPlanning(true)}>
-                  <CalendarPlus aria-hidden="true" />
-                  Plan a hangout
-                </DropdownMenuItem>
-              ) : null}
-              {canManage ? (
-                <>
-                  <DropdownMenuItem className="max-md:min-h-11" onSelect={() => setEditing(true)}>
-                    <Pencil aria-hidden="true" />
-                    Edit
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    variant="destructive"
-                    className="max-md:min-h-11"
-                    onSelect={handleDelete}
-                  >
-                    <Trash2 aria-hidden="true" />
-                    Delete
-                  </DropdownMenuItem>
-                </>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          {/* mounted only while open, so every open starts from the saved item */}
-          {editing ? (
-            <BucketItemDialog item={item} open onOpenChange={handleEditOpenChange} />
-          ) : null}
-          {planning ? (
-            <HangoutDialog
-              open
-              onOpenChange={handlePlanOpenChange}
-              initialItemId={item.id}
-              items={[{ id: item.id, title: item.title, notes: item.notes, detail: "" }]}
-            />
-          ) : null}
-        </>
-      ) : null}
+      {menu}
       {confirmDialog}
     </article>
   );
