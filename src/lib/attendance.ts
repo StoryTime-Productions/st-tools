@@ -1,5 +1,6 @@
 import { AttendanceStatus, HangoutStatus } from "@prisma/client";
 import { resplitCosts } from "@/lib/cost-shares";
+import { logHangoutEvent } from "@/lib/hangout-events";
 import { hangoutEnded } from "@/lib/hangouts";
 import { prisma } from "@/lib/prisma";
 import { clearFromRides } from "@/lib/rides";
@@ -39,6 +40,20 @@ export async function applyAttendance(
           prisma.hangoutCar.deleteMany({ where: { hangoutId, driverId: userId } }),
         ]),
   ]);
+
+  await logHangoutEvent({
+    hangoutId,
+    actorId: userId,
+    kind: "attendance.changed",
+    summary: `{actor} ${
+      status === AttendanceStatus.GOING
+        ? "is going"
+        : status === AttendanceStatus.MAYBE
+          ? "might come"
+          : "is not going"
+    }`,
+    after: { status },
+  });
 
   if (status !== AttendanceStatus.GOING) await recomputeRoutes(hangoutId);
   await resplitCosts(hangoutId);

@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { RideDirection } from "@prisma/client";
+import { logHangoutEvent } from "@/lib/hangout-events";
 import { queueUpdate } from "@/lib/hangout-updates";
 import { revalidateHangoutPage } from "@/lib/hangout-live";
 import { prisma } from "@/lib/prisma";
@@ -117,6 +118,13 @@ export async function setTransitAction(
       update: data,
     }),
   ]);
+  await logHangoutEvent({
+    hangoutId,
+    actorId: user.id,
+    kind: "rides.transit",
+    summary: `{actor} takes public transit (${wording[rideDirection]})`,
+    after: { direction: rideDirection, from: from.address, to: to?.address ?? null },
+  });
   if (!existing)
     await queueUpdate(
       hangoutId,
@@ -145,6 +153,14 @@ export async function clearTransitAction(
   const cleared = await prisma.hangoutTransit.deleteMany({
     where: { hangoutId, userId: going.user.id, direction: rideDirection },
   });
+  if (cleared.count > 0)
+    await logHangoutEvent({
+      hangoutId,
+      actorId: going.user.id,
+      kind: "rides.transit",
+      summary: `{actor} no longer takes public transit (${wording[rideDirection]})`,
+      before: { direction: rideDirection },
+    });
   if (cleared.count > 0)
     await queueUpdate(
       hangoutId,

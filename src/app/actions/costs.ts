@@ -5,6 +5,7 @@ import { z } from "zod";
 import { HangoutStatus, Role } from "@prisma/client";
 import { resplitCosts } from "@/lib/cost-shares";
 import { getCurrentUser } from "@/lib/get-current-user";
+import { logHangoutEvent } from "@/lib/hangout-events";
 import { money, queueUpdate } from "@/lib/hangout-updates";
 import { prisma } from "@/lib/prisma";
 
@@ -37,8 +38,9 @@ const costSchema = z.object({
 
 type CostValues = z.input<typeof costSchema>;
 
-async function isAdmin() {
-  return (await getCurrentUser())?.role === Role.ADMIN;
+async function requireAdmin() {
+  const user = await getCurrentUser();
+  return user?.role === Role.ADMIN ? user : null;
 }
 
 async function settle(hangoutId: string): Promise<CostActionResult> {
@@ -61,7 +63,8 @@ export async function addCostAction(
   hangoutId: string,
   values: CostValues
 ): Promise<CostActionResult> {
-  if (!(await isAdmin())) return { error: FORBIDDEN };
+  const admin = await requireAdmin();
+  if (!admin) return { error: FORBIDDEN };
   if (!z.string().uuid().safeParse(hangoutId).success) return { error: NOT_FOUND };
   const parsed = costSchema.safeParse(values);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
@@ -84,6 +87,13 @@ export async function addCostAction(
       participants: { create: participantIds.map((userId) => ({ userId })) },
     },
   });
+  await logHangoutEvent({
+    hangoutId,
+    actorId: admin.id,
+    kind: "costs.added",
+    summary: `{actor} added ${parsed.data.title} ${money(parsed.data.amountCents)}`,
+    after: { title: parsed.data.title, amountCents: parsed.data.amountCents },
+  });
   await queueUpdate(
     hangoutId,
     "Costs",
@@ -95,7 +105,8 @@ export async function addCostAction(
 
 /** The item with its hangout, or why the caller can't change it. */
 async function editableCost(costId: string) {
-  if (!(await isAdmin())) return { error: FORBIDDEN } as const;
+  const admin = await requireAdmin();
+  if (!admin) return { error: FORBIDDEN } as const;
   if (!z.string().uuid().safeParse(costId).success) return { error: "Cost not found" } as const;
   const cost = await prisma.hangoutCost.findUnique({
     where: { id: costId },
@@ -108,7 +119,7 @@ async function editableCost(costId: string) {
   });
   if (!cost) return { error: "Cost not found" } as const;
   if (cost.hangout.status === HangoutStatus.CANCELLED) return { error: CLOSED } as const;
-  return { cost };
+  return { cost, adminId: admin.id };
 }
 
 export async function updateCostAction(
@@ -156,6 +167,14 @@ export async function updateCostAction(
     }),
   ]);
   const { cost } = found;
+  await logHangoutEvent({
+    hangoutId: cost.hangoutId,
+    actorId: found.adminId,
+    kind: "costs.edited",
+    summary: `{actor} edited ${cost.title}`,
+    before: { title: cost.title, amountCents: cost.amountCents },
+    after: { title: parsed.data.title, amountCents: parsed.data.amountCents },
+  });
   await queueUpdate(
     cost.hangoutId,
     "Costs",
@@ -170,6 +189,13 @@ export async function deleteCostAction(costId: string): Promise<CostActionResult
   if (!found.cost) return { error: found.error };
 
   await prisma.hangoutCost.delete({ where: { id: costId } });
+  await logHangoutEvent({
+    hangoutId: found.cost.hangoutId,
+    actorId: found.adminId,
+    kind: "costs.removed",
+    summary: `{actor} removed ${found.cost.title}`,
+    before: { title: found.cost.title, amountCents: found.cost.amountCents },
+  });
   await queueUpdate(found.cost.hangoutId, "Costs", found.cost.title, "removed");
   return settle(found.cost.hangoutId);
 }
