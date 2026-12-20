@@ -83,22 +83,12 @@ async function loadHub() {
   vi.doMock("@/lib/hangouts", () => hangouts);
   const bucket = {
     getBucketItemForHangout: vi.fn().mockResolvedValue(null),
-    getUnlinkedBucketItems: vi.fn().mockResolvedValue([{ id: "b1", title: "Camping" }]),
+    getPlannableItems: vi.fn().mockResolvedValue([{ id: "b1", title: "Camping" }]),
   };
   vi.doMock("@/lib/bucket-list", () => bucket);
   vi.doMock("@/app/hub/hangouts/[hangoutId]/_components/bucket-link", () => ({
-    BucketLink: ({
-      item,
-      ended,
-      options,
-    }: {
-      item: { title: string } | null;
-      ended: boolean;
-      options: unknown[];
-    }) => (
-      <p data-testid="bucket-link">
-        {item?.title ?? "no item"} · {ended ? "ended" : "not ended"} · {options.length} options
-      </p>
+    BucketLink: ({ item }: { item: { title: string } | null }) => (
+      <p data-testid="bucket-link">{item?.title ?? "no item"}</p>
     ),
   }));
   vi.doMock("@/app/hub/_components/hangout-dialog", () => ({
@@ -693,24 +683,18 @@ describe("hub pages", () => {
     vi.unstubAllEnvs();
   });
 
-  it("hands the bucket-list link its item, the ended state and the open items", async () => {
-    const { HangoutPage, getCurrentUser, hangouts, bucket } = await loadHub();
+  it("hands the bucket-list card the hangout's item", async () => {
+    const { HangoutPage, getCurrentUser, bucket } = await loadHub();
     const params = () => ({ params: Promise.resolve({ hangoutId: "h1" }) });
     getCurrentUser.mockResolvedValue(admin);
 
     const open = render(await HangoutPage(params()));
-    expect(screen.getByTestId("bucket-link")).toHaveTextContent("no item · not ended · 1 options");
+    expect(screen.getByTestId("bucket-link")).toHaveTextContent("no item");
     open.unmount();
 
     bucket.getBucketItemForHangout.mockResolvedValueOnce({ id: "b1", title: "Camping" });
-    hangouts.getHangoutDetail.mockResolvedValueOnce({ ...HANGOUT, phase: "DONE" });
-    const done = render(await HangoutPage(params()));
-    expect(screen.getByTestId("bucket-link")).toHaveTextContent("Camping · ended · 1 options");
-    done.unmount();
-
-    hangouts.getHangoutDetail.mockResolvedValueOnce({ ...HANGOUT, phase: "CANCELLED" });
     render(await HangoutPage(params()));
-    expect(screen.getByTestId("bucket-link")).toHaveTextContent("no item · not ended · 0 options");
+    expect(screen.getByTestId("bucket-link")).toHaveTextContent("Camping");
   });
 
   it("keeps an ended hangout readable, with an unpaid badge until settled", async () => {

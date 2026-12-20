@@ -40,6 +40,14 @@ const hangoutDetailsSchema = z.object({
 });
 
 const updateHangoutSchema = hangoutDetailsSchema.extend({ hangoutId: z.string().uuid() });
+const createHangoutSchema = hangoutDetailsSchema.extend({
+  bucketItemId: z.string().uuid("Pick a bucket-list item"),
+});
+
+/** Why a hangout cannot be made from an item; shown to the admin as is. */
+class ItemUnavailable extends Error {}
+const ITEM_GONE = "That bucket-list item no longer exists.";
+const ITEM_TAKEN = "That item is already planned or done.";
 
 async function requireAdmin() {
   const currentUser = await getCurrentUser();
@@ -51,28 +59,51 @@ function revalidateHangout(hangoutId: string) {
   revalidateHangoutPage(hangoutId);
 }
 
+/** A hangout is always made from a To do item; making it moves the item to In plan. */
 export async function createHangoutAction(
-  values: z.infer<typeof hangoutDetailsSchema>
+  values: z.infer<typeof createHangoutSchema>
 ): Promise<CreateHangoutResult> {
   const admin = await requireAdmin();
   if (!admin) return { error: FORBIDDEN };
 
-  const parsed = hangoutDetailsSchema.safeParse(values);
+  const parsed = createHangoutSchema.safeParse(values);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
-  const hangout = await prisma.hangout.create({
-    data: {
-      title: parsed.data.title,
-      description: parsed.data.description || null,
-      discordThreadUrl: parsed.data.discordThreadUrl || null,
-    },
-    select: { id: true },
-  });
+  let hangout: { id: string };
+  let itemTitle: string;
+  try {
+    ({ hangout, itemTitle } = await prisma.$transaction(async (tx) => {
+      const item = await tx.bucketItem.findUnique({
+        where: { id: parsed.data.bucketItemId },
+        select: { title: true },
+      });
+      if (!item) throw new ItemUnavailable(ITEM_GONE);
+      const claimed = await tx.bucketItem.updateMany({
+        where: { id: parsed.data.bucketItemId, status: "TODO" },
+        data: { status: "IN_PLAN" },
+      });
+      if (claimed.count === 0) throw new ItemUnavailable(ITEM_TAKEN);
+      const created = await tx.hangout.create({
+        data: {
+          title: parsed.data.title,
+          description: parsed.data.description || null,
+          discordThreadUrl: parsed.data.discordThreadUrl || null,
+          bucketItemId: parsed.data.bucketItemId,
+        },
+        select: { id: true },
+      });
+      return { hangout: created, itemTitle: item.title };
+    }));
+  } catch (error) {
+    if (error instanceof ItemUnavailable) return { error: error.message };
+    throw error;
+  }
   await logHangoutEvent({
     hangoutId: hangout.id,
     actorId: admin.id,
     kind: "origin.created",
-    summary: "{actor} created the hangout",
+    summary: `{actor} created the hangout from "${itemTitle}"`,
+    after: { bucketItemId: parsed.data.bucketItemId },
   });
   await announceHangout(hangout.id);
 
@@ -122,6 +153,11 @@ export async function cancelHangoutAction(hangoutId: string): Promise<HangoutAct
     data: { status: HangoutStatus.CANCELLED },
   });
   if (result.count === 0) return { error: NOT_FOUND };
+  // the item goes back on the list; the cancelled hangout stays under it as a record
+  await prisma.bucketItem.updateMany({
+    where: { hangouts: { some: { id: parsed.data } }, status: "IN_PLAN" },
+    data: { status: "TODO" },
+  });
   await logHangoutEvent({
     hangoutId: parsed.data,
     actorId: admin.id,
@@ -206,12 +242,27 @@ export async function promoteIdeaAction(ideaId: string): Promise<CreateHangoutRe
     const hangoutId = await prisma.$transaction(async (tx) => {
       const idea = await tx.hangoutIdea.findFirst({
         where: { id: parsed.data, hangoutId: null },
-        select: { title: true, details: true },
+        select: { title: true, details: true, proposerDiscordId: true },
       });
       if (!idea) throw new IdeaTaken();
 
+      const suggester = await tx.user.findUnique({
+        where: { discordId: idea.proposerDiscordId },
+        select: { id: true },
+      });
       const hangout = await tx.hangout.create({
-        data: { title: idea.title, description: idea.details },
+        data: {
+          title: idea.title,
+          description: idea.details,
+          bucketItem: {
+            create: {
+              title: idea.title,
+              notes: idea.details,
+              status: "IN_PLAN",
+              suggestedById: suggester?.id ?? null,
+            },
+          },
+        },
         select: { id: true },
       });
       const linked = await tx.hangoutIdea.updateMany({

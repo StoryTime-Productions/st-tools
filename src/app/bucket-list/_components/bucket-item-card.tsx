@@ -3,31 +3,22 @@
 import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import {
+  CalendarClock,
   CalendarDays,
   CalendarPlus,
-  Check,
-  Link2,
-  Link2Off,
+  CheckCircle2,
+  Circle,
   MoreHorizontal,
   Pencil,
   Sun,
   Trash2,
-  Undo2,
 } from "lucide-react";
 import { toast } from "sonner";
-import {
-  deleteBucketItemAction,
-  linkBucketItemHangoutAction,
-  setBucketItemDoneAction,
-  setBucketItemPlannedAction,
-} from "@/app/actions/bucket-list";
+import { deleteBucketItemAction } from "@/app/actions/bucket-list";
 import type { BucketViewer } from "@/app/bucket-list/_components/bucket-list-view";
 import { BucketGallery } from "@/app/bucket-list/_components/bucket-gallery";
 import { BucketItemDialog } from "@/app/bucket-list/_components/bucket-item-dialog";
-import {
-  BucketLinkDialog,
-  type HangoutOption,
-} from "@/app/bucket-list/_components/bucket-link-dialog";
+import { HangoutDialog } from "@/app/hub/_components/hangout-dialog";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -38,7 +29,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { canManageItem, seasonLabel, type BucketItemView } from "@/lib/bucket-list-core";
+import {
+  canManageItem,
+  seasonLabel,
+  statusLabel,
+  type BucketItemView,
+  type BucketStatus,
+} from "@/lib/bucket-list-core";
 import { projectInitials } from "@/lib/hub-format";
 import { cn } from "@/lib/utils";
 
@@ -50,52 +47,28 @@ function shortDate(date: Date) {
   });
 }
 
-export function BucketItemCard({
-  item,
-  viewer,
-  hangouts,
-}: {
-  item: BucketItemView;
-  viewer: BucketViewer;
-  hangouts: HangoutOption[];
-}) {
+const STATUS_ICON: Record<BucketStatus, typeof Circle> = {
+  TODO: Circle,
+  IN_PLAN: CalendarClock,
+  DONE: CheckCircle2,
+};
+
+export function BucketItemCard({ item, viewer }: { item: BucketItemView; viewer: BucketViewer }) {
   const [isPending, startTransition] = useTransition();
   const [editing, setEditing] = useState(false);
-  const [linking, setLinking] = useState(false);
+  const [planning, setPlanning] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
   // the menu item that opens the edit dialog or the delete confirm is gone by the time they close
   const menuButton = useRef<HTMLButtonElement>(null);
   const done = item.status === "DONE";
   const canManage = canManageItem(item, viewer);
+  // only an admin turns a To do item into a hangout; nobody moves an item between columns by hand
+  const canPlan = viewer.role === "ADMIN" && item.status === "TODO";
+  const StatusIcon = STATUS_ICON[item.status];
   const season = seasonLabel(item.season, item.seasonYear);
 
-  function toggleDone() {
-    startTransition(async () => {
-      const result = await setBucketItemDoneAction(item.id, !done);
-      if ("error" in result) toast.error(result.error);
-      else toast.success(done ? "Moved back to the list" : "Marked as done");
-    });
-  }
-
-  function togglePlanned() {
-    const planned = item.status !== "IN_PLAN";
-    startTransition(async () => {
-      const result = await setBucketItemPlannedAction(item.id, planned);
-      if ("error" in result) toast.error(result.error);
-      else toast.success(planned ? "Moved to In plan" : "Moved back to To do");
-    });
-  }
-
-  function unlink() {
-    startTransition(async () => {
-      const result = await linkBucketItemHangoutAction(item.id, null);
-      if ("error" in result) toast.error(result.error);
-      else toast.success("Hangout unlinked");
-    });
-  }
-
-  function handleLinkOpenChange(open: boolean) {
-    setLinking(open);
+  function handlePlanOpenChange(open: boolean) {
+    setPlanning(open);
     if (!open) requestAnimationFrame(() => menuButton.current?.focus());
   }
 
@@ -124,25 +97,15 @@ export function BucketItemCard({
 
   return (
     <article className="border-border/70 bg-background/85 flex items-start gap-1 rounded-3xl border p-3 pr-2">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-pressed={done}
-        aria-label={`Done: ${item.title}`}
-        disabled={isPending}
-        onClick={toggleDone}
-        className="size-11 shrink-0 rounded-2xl sm:size-9"
+      <div
+        className={cn(
+          "flex size-11 shrink-0 items-center justify-center sm:size-9",
+          done ? "text-primary" : "text-muted-foreground"
+        )}
       >
-        <span
-          className={cn(
-            "flex size-5 items-center justify-center rounded-md border-2",
-            done ? "bg-primary border-primary text-primary-foreground" : "border-muted-foreground"
-          )}
-        >
-          {done ? <Check aria-hidden="true" className="size-3.5" /> : null}
-        </span>
-      </Button>
+        <StatusIcon aria-hidden="true" className="size-5" />
+        <span className="sr-only">{statusLabel(item.status)}</span>
+      </div>
 
       <div className="min-w-0 flex-1 space-y-2 py-1.5">
         <h3 className={cn("font-medium break-words", done && "text-muted-foreground line-through")}>
@@ -160,21 +123,6 @@ export function BucketItemCard({
             <span className="sr-only">Hangout: </span>
             {item.hangoutTitle ?? "Hangout"}
           </Link>
-        ) : null}
-        {item.status === "IN_PLAN" && item.hangoutEnded ? (
-          <div className="bg-muted/50 flex w-full flex-wrap items-center gap-2 rounded-2xl px-3 py-2 text-sm">
-            <span>That hangout has ended.</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="max-sm:h-11"
-              disabled={isPending}
-              onClick={toggleDone}
-            >
-              Mark as done
-            </Button>
-          </div>
         ) : null}
         {done && item.driveFolderId ? (
           <BucketGallery itemId={item.id} itemTitle={item.title} />
@@ -208,7 +156,7 @@ export function BucketItemCard({
         </p>
       </div>
 
-      {canManage || !done ? (
+      {canManage || canPlan ? (
         <>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -225,27 +173,10 @@ export function BucketItemCard({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {/* planning is open to every member; only edit and delete need the suggester or an admin */}
-              {!done ? (
-                <DropdownMenuItem className="max-md:min-h-11" onSelect={togglePlanned}>
-                  {item.status === "IN_PLAN" ? (
-                    <Undo2 aria-hidden="true" />
-                  ) : (
-                    <CalendarPlus aria-hidden="true" />
-                  )}
-                  {item.status === "IN_PLAN" ? "Back to To do" : "Move to In plan"}
-                </DropdownMenuItem>
-              ) : null}
-              {!done && !item.hangoutId ? (
-                <DropdownMenuItem className="max-md:min-h-11" onSelect={() => setLinking(true)}>
-                  <Link2 aria-hidden="true" />
-                  Link a hangout
-                </DropdownMenuItem>
-              ) : null}
-              {!done && item.hangoutId ? (
-                <DropdownMenuItem className="max-md:min-h-11" onSelect={unlink}>
-                  <Link2Off aria-hidden="true" />
-                  Unlink hangout
+              {canPlan ? (
+                <DropdownMenuItem className="max-md:min-h-11" onSelect={() => setPlanning(true)}>
+                  <CalendarPlus aria-hidden="true" />
+                  Plan a hangout
                 </DropdownMenuItem>
               ) : null}
               {canManage ? (
@@ -270,12 +201,12 @@ export function BucketItemCard({
           {editing ? (
             <BucketItemDialog item={item} open onOpenChange={handleEditOpenChange} />
           ) : null}
-          {linking ? (
-            <BucketLinkDialog
-              itemId={item.id}
-              itemTitle={item.title}
-              hangouts={hangouts}
-              onOpenChange={handleLinkOpenChange}
+          {planning ? (
+            <HangoutDialog
+              open
+              onOpenChange={handlePlanOpenChange}
+              initialItemId={item.id}
+              items={[{ id: item.id, title: item.title, notes: item.notes, detail: "" }]}
             />
           ) : null}
         </>
