@@ -74,6 +74,19 @@ describe("sendDiscordDm", () => {
     });
   });
 
+  it("sends plain content with mentions switched off", async () => {
+    fetchMock
+      .mockResolvedValueOnce(reply(200, { id: "dm-1" }))
+      .mockResolvedValueOnce(reply(200, { id: "m-1" }));
+    await sendDiscordDm("123", { content: "Photos: x @everyone", embeds: [] });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+      content: "Photos: x @everyone",
+      allowed_mentions: { parse: [] },
+      embeds: [],
+      components: [],
+    });
+  });
+
   it("sends no components without a button", async () => {
     fetchMock
       .mockResolvedValueOnce(reply(200, { id: "dm-1" }))
