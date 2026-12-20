@@ -105,3 +105,37 @@ export function backfillNotes(
   ];
   return normalizeNotes(lines.filter(Boolean).join("\n"));
 }
+
+export interface PersonMatch {
+  name: string;
+  /** The member this name is, or null when it becomes a guest. */
+  userId: string | null;
+  userName: string | null;
+  /** More than one member has this name, so nobody is picked and the name stays a guest. */
+  ambiguous: boolean;
+}
+
+const sameName = (a: string, b: string) =>
+  a.trim().replace(/\s+/g, " ").toLowerCase() === b.trim().replace(/\s+/g, " ").toLowerCase();
+
+/**
+ * Matches names from a description to members by display name: case-insensitive, otherwise exact,
+ * and never a guess. A name that fits two members, or none, stays a guest.
+ */
+export function matchPeople(
+  names: string[],
+  users: { id: string; name: string | null }[]
+): PersonMatch[] {
+  return names.map((name) => {
+    const hits = users.filter((user) => user.name !== null && sameName(user.name, name));
+    const [only] = hits;
+    return hits.length === 1
+      ? { name, userId: only.id, userName: only.name, ambiguous: false }
+      : { name, userId: null, userName: null, ambiguous: hits.length > 1 };
+  });
+}
+
+/** The slot a backfilled event gets: its date at noon, Toronto time. */
+export function backfillSlot(date: Date) {
+  return `${date.toLocaleDateString("en-CA", { timeZone: "America/Toronto" })}T12:00`;
+}

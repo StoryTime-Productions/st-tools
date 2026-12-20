@@ -11,6 +11,11 @@
  * "With: A, B" line and a "Notes: ..." line adds both to the item's notes; --people <file.json>
  * ({"<item title>": ["Name", ...]}) overrides the With line.
  *
+ * A new item also gets a real hangout, already past: Scheduled on the event date, one stop for the
+ * place (no coordinates, so no map), the people from the With line as attendees when a member has
+ * exactly that display name (case ignored, never guessed) and as guests otherwise, and a single
+ * "Imported from the photo album" entry on its timeline. The dry run prints every name match.
+ *
  * Dry run by default: prints the plan and changes nothing. Add --apply to write.
  *
  * Usage (the key stays outside the repo; DATABASE_URL comes from .env, so check which database it is):
@@ -22,10 +27,13 @@ import { readFileSync } from "node:fs";
 import { normalizeTitle } from "../src/lib/bucket-list-core";
 import {
   backfillNotes,
+  backfillSlot,
+  matchPeople,
   parseEventFolder,
   parseDescription,
   seasonOf,
 } from "../src/lib/bucket-list-backfill";
+import { logHangoutEvent } from "../src/lib/hangout-events";
 import { prisma } from "../src/lib/prisma";
 
 interface ServiceAccountKey {
@@ -168,6 +176,7 @@ async function main() {
   const items = await prisma.bucketItem.findMany({
     select: { id: true, title: true, status: true, driveFolderId: true },
   });
+  const users = await prisma.user.findMany({ select: { id: true, name: true } });
   const claimed = new Set<string>();
 
   console.log(
@@ -216,21 +225,68 @@ async function main() {
     const withWho = people.get(event.title.toLowerCase()) ?? description.people;
     const notes = backfillNotes(event.place, withWho, description.note);
     const when = event.date ? seasonOf(event.date) : { season: null, seasonYear: null };
+    const matches = matchPeople(withWho, users);
+    const attendeeIds = [
+      ...new Set(matches.flatMap((match) => (match.userId ? [match.userId] : []))),
+    ];
+    const guests = matches.filter((match) => !match.userId).map((match) => match.name);
     console.log(
       `create "${event.title}": Done ${doneAt.toISOString().slice(0, 10)}${event.date ? "" : " (from photos)"}, ` +
         `${photos.length} photos${notes ? `, notes: ${notes.split("\n").join(" | ")}` : ""}`
     );
+    for (const match of matches) {
+      console.log(
+        `         ${match.name} -> ${
+          match.userId
+            ? `member ${match.userName}`
+            : match.ambiguous
+              ? "guest (two members share that name)"
+              : "guest (no member by that name)"
+        }`
+      );
+    }
     if (apply) {
-      await prisma.bucketItem.create({
-        data: {
-          title: event.title,
-          notes,
-          ...when,
-          status: "DONE",
-          doneAt,
-          driveFolderId: folder.id,
-          suggestedById: suggester.id,
-        },
+      const hangoutId = await prisma.$transaction(async (tx) => {
+        const item = await tx.bucketItem.create({
+          data: {
+            title: event.title,
+            notes,
+            ...when,
+            status: "DONE",
+            doneAt,
+            driveFolderId: folder.id,
+            suggestedById: suggester.id,
+          },
+        });
+        const hangout = await tx.hangout.create({
+          data: {
+            title: event.title,
+            description: description.note,
+            status: "SCHEDULED",
+            startSlot: backfillSlot(doneAt),
+            bucketItemId: item.id,
+            stops: {
+              create: {
+                position: 0,
+                type: "LOCATION",
+                title: event.place ?? event.title,
+                address: event.place,
+                durationMinutes: 60,
+              },
+            },
+            attendees: { create: attendeeIds.map((userId) => ({ userId, status: "GOING" })) },
+            guests: { create: guests.map((name) => ({ name })) },
+          },
+          select: { id: true },
+        });
+        return hangout.id;
+      });
+      await logHangoutEvent({
+        hangoutId,
+        actorId: null,
+        kind: "import.album",
+        summary: "Imported from the photo album",
+        after: { folder: folder.name },
       });
     }
     created++;

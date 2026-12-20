@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { backfillNotes, parseEventFolder, parseDescription, seasonOf } from "@/lib/bucket-list-backfill";
+import {
+  backfillNotes,
+  backfillSlot,
+  matchPeople,
+  parseEventFolder,
+  parseDescription,
+  seasonOf,
+} from "@/lib/bucket-list-backfill";
 
 describe("parseEventFolder", () => {
   it("reads the standard name: date first, then title and optional place", () => {
@@ -79,9 +86,7 @@ describe("backfillNotes", () => {
     expect(backfillNotes(null, ["Ann"])).toBe("With: Ann");
     expect(backfillNotes(null, [])).toBeNull();
     expect(backfillNotes(null, [], "Rained")).toBe("Rained");
-    expect(backfillNotes("Parc X", ["Ann"], "Rained")).toBe(
-      "Where: Parc X\nWith: Ann\nRained"
-    );
+    expect(backfillNotes("Parc X", ["Ann"], "Rained")).toBe("Where: Parc X\nWith: Ann\nRained");
   });
 });
 
@@ -99,5 +104,37 @@ describe("parseDescription", () => {
   it("is empty without text", () => {
     expect(parseDescription(null)).toEqual({ people: [], note: null });
     expect(parseDescription(undefined)).toEqual({ people: [], note: null });
+  });
+});
+
+describe("matchPeople", () => {
+  const users = [
+    { id: "u1", name: "Denmar Patel" },
+    { id: "u2", name: "Tracey" },
+    { id: "u3", name: "Sam" },
+    { id: "u4", name: "sam" },
+    { id: "u5", name: null },
+  ];
+
+  it("matches a member by display name, ignoring case and extra spaces", () => {
+    expect(matchPeople(["denmar  patel", "TRACEY"], users)).toEqual([
+      { name: "denmar  patel", userId: "u1", userName: "Denmar Patel", ambiguous: false },
+      { name: "TRACEY", userId: "u2", userName: "Tracey", ambiguous: false },
+    ]);
+  });
+
+  it("never guesses: a partial name, an unknown name or two members with the name stay guests", () => {
+    expect(matchPeople(["Denmar", "Nobody", "Sam"], users)).toEqual([
+      { name: "Denmar", userId: null, userName: null, ambiguous: false },
+      { name: "Nobody", userId: null, userName: null, ambiguous: false },
+      { name: "Sam", userId: null, userName: null, ambiguous: true },
+    ]);
+  });
+});
+
+describe("backfillSlot", () => {
+  it("is the event day at noon in Toronto", () => {
+    expect(backfillSlot(new Date("2026-03-08T12:00:00Z"))).toBe("2026-03-08T12:00");
+    expect(backfillSlot(new Date("2026-07-04T03:00:00Z"))).toBe("2026-07-03T12:00");
   });
 });
