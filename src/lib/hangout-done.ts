@@ -4,7 +4,7 @@ import { claim, unclaim } from "@/lib/bot-tick";
 import { postToChannel } from "@/lib/discord";
 import { deadlineReminderMessage, photoFolderMessage } from "@/lib/discord-messages";
 import { createEventFolder, driveConfigured, renameFolder } from "@/lib/drive";
-import { logHangoutEvent } from "@/lib/hangout-events";
+import { logBotPost, logHangoutEvent } from "@/lib/hangout-events";
 import { hangoutEnd } from "@/lib/lifecycle";
 import { prisma } from "@/lib/prisma";
 
@@ -184,8 +184,15 @@ export async function announcePhotoFolders(now = new Date()) {
         folderUrl: FOLDER_URL + item.driveFolderId,
       })
     );
-    if (sent) posted++;
-    else await unclaim(hangout.id, "photos", "announced");
+    if (sent) {
+      posted++;
+      await logBotPost(
+        hangout.id,
+        "STBot posted the photo folder link",
+        hangout.discordThreadId!,
+        sent
+      );
+    } else await unclaim(hangout.id, "photos", "announced");
   }
   return posted;
 }
@@ -221,6 +228,7 @@ export async function remindMissedDeadlines(origin: string, now = new Date()) {
       actorId: null,
       kind: "availability.reminder",
       summary: "The availability deadline passed with no time locked in; a reminder was posted",
+      after: { discord: { channelId: hangout.discordThreadId!, messageId: sent } },
     });
   }
   return posted;
