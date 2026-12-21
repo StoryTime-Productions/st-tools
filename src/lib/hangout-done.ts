@@ -46,6 +46,7 @@ export async function finishDueHangouts(now = new Date()) {
   const candidates = await prisma.hangout.findMany({
     where: {
       status: HangoutStatus.SCHEDULED,
+      backfilledAt: null,
       startSlot: { not: null, lte: `${todayKey(now)}T23:59` },
       bucketItem: { is: { status: "IN_PLAN" } },
     },
@@ -157,13 +158,23 @@ export async function announcePhotoFolders(now = new Date()) {
       status: "DONE",
       driveFolderId: { not: null },
       doneAt: { gte: new Date(now.getTime() - ANNOUNCE_WINDOW_MS), lte: now },
-      hangouts: { some: { status: HangoutStatus.SCHEDULED, discordThreadId: { not: null } } },
+      hangouts: {
+        some: {
+          status: HangoutStatus.SCHEDULED,
+          backfilledAt: null,
+          discordThreadId: { not: null },
+        },
+      },
     },
     select: {
       doneAt: true,
       driveFolderId: true,
       hangouts: {
-        where: { status: HangoutStatus.SCHEDULED, discordThreadId: { not: null } },
+        where: {
+          status: HangoutStatus.SCHEDULED,
+          backfilledAt: null,
+          discordThreadId: { not: null },
+        },
         orderBy: { createdAt: "desc" },
         take: 1,
         select: { id: true, title: true, discordThreadId: true },
