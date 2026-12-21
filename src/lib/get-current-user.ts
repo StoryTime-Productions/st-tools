@@ -1,3 +1,4 @@
+import { actingAs } from "@/lib/api-actor";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import type { User } from "@prisma/client";
@@ -24,6 +25,9 @@ function resolveAuthEmail(user: {
  * the auth callback upsert was in place) the row is created on the fly.
  */
 export async function getCurrentUser(): Promise<User | null> {
+  const acting = actingAs();
+  if (acting) return acting.user;
+
   const supabase = await createClient();
   const {
     data: { user },

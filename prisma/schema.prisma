@@ -64,6 +64,8 @@ model User {
   countdownAudiences           CountdownAudience[]           @relation("CountdownAudienceUser")
   countdownDismissals          CountdownDismissal[]          @relation("CountdownDismissalUser")
   bucketItems                  BucketItem[]
+  apiTokens                    ApiToken[]
+  guestsBrought                HangoutGuest[]                @relation("GuestPlusOneOf")
 
   @@map("users")
 }
@@ -322,6 +324,13 @@ model Hangout {
    */
   bucketItemId         String?
   bucketItem           BucketItem?   @relation(fields: [bucketItemId], references: [id], onDelete: SetNull)
+  /// Set when the hangout was written for an event that already happened, through an API token.
+  /// Every bot rule skips these; only the token that made one may edit or delete it.
+  backfilledAt         DateTime?
+  apiTokenId           String?
+  apiToken             ApiToken?     @relation(fields: [apiTokenId], references: [id], onDelete: SetNull)
+  /// Caller-chosen key so a retried create returns the same hangout instead of a duplicate.
+  backfillKey          String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -340,6 +349,7 @@ model Hangout {
   events         HangoutEvent[]
   guests         HangoutGuest[]
 
+  @@unique([apiTokenId, backfillKey])
   @@index([bucketItemId])
   @@map("hangouts")
 }
@@ -413,6 +423,8 @@ model HangoutAvailability {
 
 model HangoutAttendee {
   status    AttendanceStatus
+  /// How they got there and back, in words; only filled for past hangouts.
+  commute   String?
   updatedAt DateTime         @updatedAt
 
   hangoutId String
@@ -451,7 +463,17 @@ model HangoutEvent {
 model HangoutGuest {
   id        String   @id @default(uuid())
   name      String
+  /// How they got there and back, in words.
+  commute   String?
   createdAt DateTime @default(now())
+
+  /// The member who brought them (a plus one); null when unknown or on their own.
+  plusOneOfId String?
+  plusOneOf   User?   @relation("GuestPlusOneOf", fields: [plusOneOfId], references: [id], onDelete: SetNull)
+
+  /// The car they rode in, when it is on the hangout.
+  carId String?
+  car   HangoutCar? @relation(fields: [carId], references: [id], onDelete: SetNull)
 
   hangoutId String
   hangout   Hangout @relation(fields: [hangoutId], references: [id], onDelete: Cascade)
@@ -653,6 +675,7 @@ model HangoutCar {
 
   riders     HangoutRider[]
   passengers HangoutPassenger[]
+  guests     HangoutGuest[]
 
   @@unique([hangoutId, driverId])
   @@map("hangout_cars")
@@ -940,4 +963,28 @@ model ErrorEvent {
 
   @@index([status, lastSeenAt])
   @@map("error_events")
+}
+
+/// A bearer token that lets a script or Claude act as its owner within its scopes. Only the SHA-256
+/// of the token is stored; the plain token is shown once when it is made.
+model ApiToken {
+  id         String    @id @default(uuid())
+  name       String
+  tokenHash  String    @unique
+  /// First characters of the token, to tell tokens apart in a list. Not secret.
+  prefix     String
+  /// What the token may do, e.g. "hangouts:backfill".
+  scopes     String[]
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  hangouts Hangout[]
+
+  @@index([userId])
+  @@map("api_tokens")
 }

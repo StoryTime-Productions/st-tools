@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { actingAs } from "@/lib/api-actor";
 import { prisma } from "@/lib/prisma";
 
 // The append-only timeline of a hangout. Every hangout server action writes one entry through
@@ -35,6 +36,7 @@ export const HANGOUT_EVENT_KINDS = [
   "lifecycle.folder",
   "discord.posted",
   "import.album",
+  "import.api",
 ] as const;
 
 export type HangoutEventKind = (typeof HANGOUT_EVENT_KINDS)[number];
@@ -67,7 +69,9 @@ async function actorLabel(actorId: string | null) {
 
 export async function logHangoutEvent(input: HangoutEventInput) {
   try {
-    const summary = input.summary.replaceAll("{actor}", await actorLabel(input.actorId));
+    const via = actingAs()?.via;
+    const said = input.summary.replaceAll("{actor}", await actorLabel(input.actorId));
+    const summary = via ? `${said} (via ${via})` : said;
     await prisma.hangoutEvent.create({
       data: {
         hangoutId: input.hangoutId,

@@ -175,7 +175,9 @@ export async function sendPaymentReminders(origin: string, now = new Date()) {
         { lastReminderAt: { lte: new Date(now.getTime() - REMINDER_EVERY_MS) } },
       ],
       user: { discordId: { not: null } },
-      cost: { hangout: { status: HangoutStatus.SCHEDULED, startSlot: { not: null } } },
+      cost: {
+        hangout: { status: HangoutStatus.SCHEDULED, backfilledAt: null, startSlot: { not: null } },
+      },
     },
     select: {
       costId: true,

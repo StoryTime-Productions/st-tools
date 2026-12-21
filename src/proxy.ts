@@ -34,7 +34,9 @@ export async function proxy(request: NextRequest) {
     pathname === "/" ||
     pathname.startsWith("/auth") ||
     pathname.startsWith("/api/map-tiles") ||
-    pathname.startsWith("/api/bot");
+    pathname.startsWith("/api/bot") ||
+    // Token routes check their own bearer token, so the session redirect must not catch them.
+    pathname.startsWith("/api/v1");
 
   // Redirect unauthenticated users away from protected routes
   if (!user && !isPublicRoute) {
