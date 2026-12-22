@@ -6,6 +6,7 @@ import {
   paymentReminderMessage,
   type ChangeArea,
 } from "@/lib/discord-messages";
+import { logBotPost } from "@/lib/hangout-events";
 import { hangoutEnd } from "@/lib/lifecycle";
 import { prisma } from "@/lib/prisma";
 
@@ -19,7 +20,7 @@ const AREAS: ChangeArea[] = ["Itinerary", "Costs", "Carpools"];
 const hangoutUrl = (origin: string, hangoutId: string) => `${origin}/hub/hangouts/${hangoutId}`;
 
 /** Inserts the idempotency row; false when it already exists (another tick, or an earlier run). */
-async function claim(hangoutId: string, kind: string, key: string) {
+export async function claim(hangoutId: string, kind: string, key: string) {
   try {
     await prisma.hangoutNotification.create({ data: { hangoutId, kind, key } });
     return true;
@@ -29,6 +30,11 @@ async function claim(hangoutId: string, kind: string, key: string) {
     }
     throw error;
   }
+}
+
+/** Gives a claim back after the work it guarded failed, so the next tick tries again. */
+export async function unclaim(hangoutId: string, kind: string, key: string) {
+  await prisma.hangoutNotification.deleteMany({ where: { hangoutId, kind, key } });
 }
 
 /**
@@ -73,6 +79,12 @@ export async function sendNudges(origin: string, now = new Date()) {
       })
     );
     if (posted) {
+      await logBotPost(
+        hangout.id,
+        "STBot reminded people to add their availability",
+        hangout.discordThreadId!,
+        posted
+      );
       sent++;
     } else {
       await prisma.hangoutNotification.deleteMany({
@@ -125,6 +137,12 @@ export async function flushUpdates(origin: string, now = new Date()) {
       })
     );
     if (ok) {
+      await logBotPost(
+        hangoutId,
+        "STBot posted the latest plan changes",
+        hangout.discordThreadId,
+        ok
+      );
       posted++;
     } else {
       await prisma.hangoutPendingUpdate.createMany({
@@ -157,7 +175,9 @@ export async function sendPaymentReminders(origin: string, now = new Date()) {
         { lastReminderAt: { lte: new Date(now.getTime() - REMINDER_EVERY_MS) } },
       ],
       user: { discordId: { not: null } },
-      cost: { hangout: { status: HangoutStatus.SCHEDULED, startSlot: { not: null } } },
+      cost: {
+        hangout: { status: HangoutStatus.SCHEDULED, backfilledAt: null, startSlot: { not: null } },
+      },
     },
     select: {
       costId: true,

@@ -28,20 +28,3 @@ export function WeatherChip({ weather }: { weather: StopWeather }) {
     </p>
   );
 }
-
-export function WeatherCredit() {
-  return (
-    <p className="text-muted-foreground text-xs">
-      Weather data by{" "}
-      <a
-        href="https://open-meteo.com/"
-        target="_blank"
-        rel="noreferrer"
-        className="underline underline-offset-2"
-      >
-        Open-Meteo.com
-      </a>{" "}
-      (CC BY 4.0)
-    </p>
-  );
-}

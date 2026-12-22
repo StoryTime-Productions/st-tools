@@ -26,6 +26,7 @@ const PLAN = {
 type RouteVia = typeof import("@/lib/tomtom").routeVia;
 type RouteLegs = typeof import("@/lib/tomtom").routeLegs;
 type PlanTransit = typeof import("@/lib/otp").planTransit;
+type PlanUber = typeof import("@/lib/otp").planUber;
 type StopWeather = import("@/lib/weather").StopWeather;
 
 async function loadModule() {
@@ -35,6 +36,7 @@ async function loadModule() {
     hangoutTransit: { update: vi.fn() },
   };
   const planTransit = vi.fn<PlanTransit>(async () => PLAN);
+  const planUber = vi.fn<PlanUber>(async () => PLAN);
   const routeVia = vi.fn<RouteVia>(async (_origin, waypoints, _dest, time) =>
     "arriveAt" in time
       ? {
@@ -58,13 +60,13 @@ async function loadModule() {
   );
   vi.doMock("@/lib/prisma", () => ({ prisma }));
   vi.doMock("@/lib/tomtom", () => ({ routeVia, routeLegs }));
-  vi.doMock("@/lib/otp", () => ({ planTransit }));
+  vi.doMock("@/lib/otp", () => ({ planTransit, planUber }));
   vi.doMock("@/lib/weather", async () => ({
     ...(await vi.importActual<typeof import("@/lib/weather")>("@/lib/weather")),
     getStopWeather,
   }));
   const lib = await import("@/lib/routes");
-  return { ...lib, prisma, routeVia, routeLegs, getStopWeather, planTransit };
+  return { ...lib, prisma, routeVia, routeLegs, getStopWeather, planTransit, planUber };
 }
 
 type Kind = "HOME" | "RIDER_HOME" | "COMMON";
@@ -476,6 +478,7 @@ describe("recomputeTransit", () => {
   const row = (overrides = {}) => ({
     id: "t1",
     direction: "PICKUP",
+    mode: "TRANSIT",
     startLat: START.lat,
     startLon: START.lon,
     destLat: null,
@@ -489,6 +492,23 @@ describe("recomputeTransit", () => {
 
   beforeEach(() => {
     vi.resetModules();
+  });
+
+  it("plans an Uber row as a drive and a transit row as transit", async () => {
+    const { recomputeTransit, prisma, planTransit, planUber } = await loadModule();
+    prisma.hangout.findUnique.mockResolvedValue(
+      hangout({ transit: [row({ mode: "UBER" }), row({ id: "t2" })] })
+    );
+
+    await recomputeTransit("h1");
+
+    expect(planUber).toHaveBeenCalledTimes(1);
+    expect(planUber).toHaveBeenCalledWith({
+      from: START,
+      to: CAFE,
+      arriveAt: new Date("2026-10-04T00:00:00Z"),
+    });
+    expect(planTransit).toHaveBeenCalledTimes(1);
   });
 
   it("arrives at the first located stop going there and leaves the last stop's end going home", async () => {
@@ -583,5 +603,38 @@ describe("recomputeTransit", () => {
       arriveAt: new Date("2026-10-04T00:00:00Z"),
     });
     expect(prisma.hangoutTransit.update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a past hangout's commute", () => {
+  beforeEach(() => {
+    vi.resetModules();
+  });
+
+  it("is never re-planned: both recomputes leave a backfilled hangout alone", async () => {
+    const { recomputeTransit, recomputeRoutes, prisma, planTransit, routeVia } = await loadModule();
+    prisma.hangout.findUnique.mockResolvedValue(
+      hangout({
+        backfilledAt: new Date("2026-12-21T00:00:00Z"),
+        transit: [
+          {
+            id: "t1",
+            direction: "PICKUP",
+            startLat: START.lat,
+            startLon: START.lon,
+            destLat: null,
+            destLon: null,
+          },
+        ],
+      })
+    );
+
+    await recomputeTransit("h1");
+    await recomputeRoutes("h1");
+
+    expect(planTransit).not.toHaveBeenCalled();
+    expect(routeVia).not.toHaveBeenCalled();
+    expect(prisma.hangoutTransit.update).not.toHaveBeenCalled();
+    expect(prisma.hangoutCar.update).not.toHaveBeenCalled();
   });
 });

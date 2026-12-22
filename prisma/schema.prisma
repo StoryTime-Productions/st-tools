@@ -52,6 +52,7 @@ model User {
   hangoutAvailability          HangoutAvailability[]
   hangoutAttendance            HangoutAttendee[]
   hangoutCars                  HangoutCar[]
+  hangoutEvents                HangoutEvent[]
   hangoutCostsCollected        HangoutCost[]
   hangoutCostShares            HangoutCostShare[]
   hangoutCostParticipants      HangoutCostParticipant[]
@@ -62,6 +63,9 @@ model User {
   countdowns                   Countdown[]                   @relation("CountdownOwner")
   countdownAudiences           CountdownAudience[]           @relation("CountdownAudienceUser")
   countdownDismissals          CountdownDismissal[]          @relation("CountdownDismissalUser")
+  bucketItems                  BucketItem[]
+  apiTokens                    ApiToken[]
+  guestsBrought                HangoutGuest[]                @relation("GuestPlusOneOf")
 
   @@map("users")
 }
@@ -187,8 +191,9 @@ model Tag {
   name      String   @unique
   createdAt DateTime @default(now())
 
-  cards    Card[]
-  projects Project[]
+  cards       Card[]
+  projects    Project[]
+  bucketItems BucketItem[]
 
   @@map("tags")
 }
@@ -313,8 +318,22 @@ model Hangout {
   availabilityDeadline DateTime?
   startSlot            String?
   stopRoute            Json?
-  createdAt            DateTime      @default(now())
-  updatedAt            DateTime      @updatedAt
+  /**
+   * The item this hangout belongs to; an item keeps its cancelled hangouts and can get a new one.
+   * Required in the app flow; the column becomes NOT NULL once every hangout has an item.
+   */
+  bucketItemId         String?
+  bucketItem           BucketItem?   @relation(fields: [bucketItemId], references: [id], onDelete: SetNull)
+  /// Set when the hangout was written for an event that already happened, through an API token.
+  /// Every bot rule skips these; only the token that made one may edit or delete it.
+  backfilledAt         DateTime?
+  apiTokenId           String?
+  apiToken             ApiToken?     @relation(fields: [apiTokenId], references: [id], onDelete: SetNull)
+  /// Caller-chosen key so a retried create returns the same hangout instead of a duplicate.
+  backfillKey          String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   idea           HangoutIdea?
   availability   HangoutAvailability[]
@@ -327,8 +346,65 @@ model Hangout {
   costs          HangoutCost[]
   notifications  HangoutNotification[]
   pendingUpdates HangoutPendingUpdate[]
+  events         HangoutEvent[]
+  guests         HangoutGuest[]
 
+  @@unique([apiTokenId, backfillKey])
+  @@index([bucketItemId])
   @@map("hangouts")
+}
+
+// ─── Bucket list (ST-uff) ──────────────────────────────────────────────────────
+
+enum BucketStatus {
+  TODO
+  IN_PLAN
+  DONE
+}
+
+enum BucketSeason {
+  SPRING
+  SUMMER
+  FALL
+  WINTER
+}
+
+model BucketItem {
+  id                String        @id @default(uuid())
+  title             String
+  notes             String?
+  status            BucketStatus  @default(TODO)
+  season            BucketSeason?
+  seasonYear        Int?
+  /**
+   * The Drive subfolder holding this item's photos; only the id is stored, photos stay in Drive.
+   */
+  driveFolderId     String?
+  /**
+   * The Drive photo the admin pinned as the cover; null means the first photo by file name.
+   */
+  coverFileId       String?
+  /**
+   * Link to the Discord message the /idea command posted, for items that came from Discord.
+   */
+  discordMessageUrl String?
+  doneAt            DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  /**
+   * Null once the suggester's account is deleted; the item stays.
+   */
+  suggestedById String?
+  suggestedBy   User?   @relation(fields: [suggestedById], references: [id], onDelete: SetNull)
+
+  hangouts Hangout[]
+
+  tags Tag[]
+
+  @@index([status])
+  @@index([suggestedById])
+  @@map("bucket_items")
 }
 
 model HangoutAvailability {
@@ -347,6 +423,8 @@ model HangoutAvailability {
 
 model HangoutAttendee {
   status    AttendanceStatus
+  /// How they got there and back, in words; only filled for past hangouts.
+  commute   String?
   updatedAt DateTime         @updatedAt
 
   hangoutId String
@@ -357,6 +435,51 @@ model HangoutAttendee {
 
   @@id([hangoutId, userId])
   @@map("hangout_attendees")
+}
+
+/// Append-only timeline of a hangout: who did what, with before and after detail. Never edited.
+model HangoutEvent {
+  id      String   @id @default(uuid())
+  /// What happened, one of the HangoutEventKind values in src/lib/hangout-events.ts.
+  kind    String
+  /// One line for the timeline, e.g. "Bob set availability: 6 days, 14 slots".
+  summary String
+  before  Json?
+  after   Json?
+  at      DateTime @default(now())
+
+  hangoutId String
+  hangout   Hangout @relation(fields: [hangoutId], references: [id], onDelete: Cascade)
+
+  /// Null for the bot and system jobs, and once the actor's account is deleted.
+  actorId String?
+  actor   User?   @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([hangoutId, at])
+  @@map("hangout_events")
+}
+
+/// A person on a hangout who has no account, shown by initials. An admin can convert one into a member.
+model HangoutGuest {
+  id        String   @id @default(uuid())
+  name      String
+  /// How they got there and back, in words.
+  commute   String?
+  createdAt DateTime @default(now())
+
+  /// The member who brought them (a plus one); null when unknown or on their own.
+  plusOneOfId String?
+  plusOneOf   User?   @relation("GuestPlusOneOf", fields: [plusOneOfId], references: [id], onDelete: SetNull)
+
+  /// The car they rode in, when it is on the hangout.
+  carId String?
+  car   HangoutCar? @relation(fields: [carId], references: [id], onDelete: SetNull)
+
+  hangoutId String
+  hangout   Hangout @relation(fields: [hangoutId], references: [id], onDelete: Cascade)
+
+  @@index([hangoutId])
+  @@map("hangout_guests")
 }
 
 model HangoutIdea {
@@ -552,6 +675,7 @@ model HangoutCar {
 
   riders     HangoutRider[]
   passengers HangoutPassenger[]
+  guests     HangoutGuest[]
 
   @@unique([hangoutId, driverId])
   @@map("hangout_cars")
@@ -600,9 +724,17 @@ model HangoutPassenger {
   @@map("hangout_passengers")
 }
 
+/// How a member who is not in a hangout car gets there or home.
+enum TransitMode {
+  TRANSIT
+  UBER
+}
+
 model HangoutTransit {
   id           String        @id @default(uuid())
   direction    RideDirection
+  /// Public transit (planned on the STM, REM and exo network) or a ride-hail car (planned as a drive).
+  mode         TransitMode   @default(TRANSIT)
   startAddress String
   startLat     Float
   startLon     Float
@@ -823,4 +955,44 @@ model AllowedEmail {
   createdAt DateTime @default(now())
 
   @@map("allowed_emails")
+}
+
+model ErrorEvent {
+  id          String   @id @default(uuid())
+  fingerprint String   @unique
+  source      String
+  route       String?
+  message     String
+  stack       String?
+  count       Int      @default(1)
+  status      String   @default("open")
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+
+  @@index([status, lastSeenAt])
+  @@map("error_events")
+}
+
+/// A bearer token that lets a script or Claude act as its owner within its scopes. Only the SHA-256
+/// of the token is stored; the plain token is shown once when it is made.
+model ApiToken {
+  id         String    @id @default(uuid())
+  name       String
+  tokenHash  String    @unique
+  /// First characters of the token, to tell tokens apart in a list. Not secret.
+  prefix     String
+  /// What the token may do, e.g. "hangouts:backfill".
+  scopes     String[]
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  hangouts Hangout[]
+
+  @@index([userId])
+  @@map("api_tokens")
 }

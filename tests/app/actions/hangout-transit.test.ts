@@ -29,6 +29,7 @@ async function loadModule() {
     hangoutPassenger: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     hangoutTransit: {
       findUnique: vi.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue({ mode: "TRANSIT" }),
       upsert: vi.fn().mockResolvedValue({}),
       deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
@@ -78,6 +79,7 @@ describe("transit actions", () => {
     ).resolves.toEqual({ success: true });
 
     const data = {
+      mode: "TRANSIT",
       startAddress: "5 Rue Start (found)",
       startLat: 1,
       startLon: 2,
@@ -315,6 +317,20 @@ describe("transit actions", () => {
   });
 
   describe("clearing", () => {
+    it("says an Uber was dropped when that was the choice", async () => {
+      const mod = await loadModule();
+      mod.prisma.hangoutTransit.findFirst.mockResolvedValueOnce({ mode: "UBER" });
+
+      await mod.clearTransitAction(HANGOUT_ID, "PICKUP");
+
+      expect(mod.queueUpdate).toHaveBeenCalledWith(
+        HANGOUT_ID,
+        "Carpools",
+        "—",
+        "Dana no longer takes an Uber (getting there)"
+      );
+    });
+
     it("removes the choice and says so once", async () => {
       const mod = await loadModule();
 

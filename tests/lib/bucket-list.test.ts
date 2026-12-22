@@ -1,0 +1,366 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  BUCKET_STATUSES,
+  canManageItem,
+  disambiguate,
+  groupByStatus,
+  normalizeNotes,
+  normalizeTitle,
+  parseBucketInput,
+  seasonLabel,
+  slotDateLabel,
+  noteProse,
+  noteWhere,
+  statusLabel,
+  type BucketItemView,
+} from "@/lib/bucket-list-core";
+
+const view = (id: string, over: Partial<BucketItemView> = {}): BucketItemView => ({
+  id,
+  title: id,
+  notes: null,
+  status: "TODO",
+  season: null,
+  seasonYear: null,
+  suggestedById: "u1",
+  suggestedByName: "Alice",
+  hangoutId: null,
+  hangoutTitle: null,
+  hangoutEnded: false,
+  driveFolderId: null,
+  coverFileId: null,
+  photoCount: null,
+  firstPhotoId: null,
+  place: null,
+  description: null,
+  people: [],
+  doneAt: null,
+  createdAt: new Date("2026-11-01T00:00:00Z"),
+  tags: [],
+  ...over,
+});
+
+describe("bucket list wording", () => {
+  it("labels statuses in column order", () => {
+    expect(BUCKET_STATUSES.map(statusLabel)).toEqual(["To do", "In plan", "Done"]);
+  });
+
+  it("writes the season with or without a year", () => {
+    expect(seasonLabel("SUMMER", 2027)).toBe("Summer 2027");
+    expect(seasonLabel("FALL", null)).toBe("Fall");
+    expect(seasonLabel(null, null)).toBeNull();
+  });
+
+  it("writes a hangout start as a short date, or says there is none yet", () => {
+    expect(slotDateLabel("2026-12-06T18:00")).toBe("Sun, Dec 6");
+    expect(slotDateLabel(null)).toBe("No date yet");
+  });
+
+  it("numbers only the options whose title and detail both collide", () => {
+    const option = (id: string, title: string, detail: string) => ({ id, title, detail });
+    expect(
+      disambiguate([
+        option("a", "Board games", "No date yet"),
+        option("b", "Board games", "Sun, Dec 6"),
+        option("c", "Board games", "No date yet"),
+        option("d", "Picnic", "No date yet"),
+      ])
+    ).toEqual([
+      option("a", "Board games", "No date yet (1 of 2)"),
+      option("b", "Board games", "Sun, Dec 6"),
+      option("c", "Board games", "No date yet (2 of 2)"),
+      option("d", "Picnic", "No date yet"),
+    ]);
+    expect(disambiguate([])).toEqual([]);
+  });
+
+  it("tidies and caps titles and notes", () => {
+    expect(normalizeTitle("  Go   camping ")).toBe("Go camping");
+    expect(normalizeTitle("x".repeat(100))).toHaveLength(80);
+    expect(normalizeNotes("  bring snacks ")).toBe("bring snacks");
+    expect(normalizeNotes("   ")).toBeNull();
+    expect(normalizeNotes(null)).toBeNull();
+    expect(normalizeNotes(undefined)).toBeNull();
+    expect(normalizeNotes("y".repeat(2000))).toHaveLength(1000);
+  });
+});
+
+describe("parseBucketInput", () => {
+  it("accepts a title alone", () => {
+    expect(parseBucketInput({ title: " Skydiving " })).toEqual({
+      ok: true,
+      value: { title: "Skydiving", notes: null, season: null, seasonYear: null },
+    });
+  });
+
+  it("accepts a season with and without a year", () => {
+    expect(
+      parseBucketInput({ title: "Beach", notes: "sunscreen", season: "SUMMER", seasonYear: 2027 })
+    ).toEqual({
+      ok: true,
+      value: { title: "Beach", notes: "sunscreen", season: "SUMMER", seasonYear: 2027 },
+    });
+    expect(parseBucketInput({ title: "Beach", season: "SUMMER" })).toMatchObject({ ok: true });
+  });
+
+  it("refuses an empty title", () => {
+    expect(parseBucketInput({ title: "   " })).toEqual({ ok: false, error: "Give it a title." });
+  });
+
+  it("refuses an unknown season", () => {
+    expect(parseBucketInput({ title: "x", season: "MONSOON" })).toEqual({
+      ok: false,
+      error: "Pick a valid season.",
+    });
+  });
+
+  it("refuses a year without a season", () => {
+    expect(parseBucketInput({ title: "x", seasonYear: 2027 })).toEqual({
+      ok: false,
+      error: "Pick a season to go with the year.",
+    });
+  });
+
+  it("refuses a year out of range or not whole", () => {
+    for (const seasonYear of [1999, 2101, 2027.5]) {
+      expect(parseBucketInput({ title: "x", season: "FALL", seasonYear })).toEqual({
+        ok: false,
+        error: "Pick a valid year.",
+      });
+    }
+  });
+});
+
+describe("canManageItem", () => {
+  it("lets the suggester and any admin manage, nobody else", () => {
+    const item = { suggestedById: "u1" };
+    expect(canManageItem(item, { id: "u1", role: "MEMBER" })).toBe(true);
+    expect(canManageItem(item, { id: "u2", role: "ADMIN" })).toBe(true);
+    expect(canManageItem(item, { id: "u2", role: "MEMBER" })).toBe(false);
+  });
+
+  it("leaves a Done item to the admins, even for its suggester", () => {
+    const item = { suggestedById: "u1", status: "DONE" as const };
+    expect(canManageItem(item, { id: "u1", role: "MEMBER" })).toBe(false);
+    expect(canManageItem(item, { id: "u2", role: "ADMIN" })).toBe(true);
+  });
+
+  it("leaves an item with a deleted suggester to admins", () => {
+    const item = { suggestedById: null };
+    expect(canManageItem(item, { id: "u1", role: "MEMBER" })).toBe(false);
+    expect(canManageItem(item, { id: "u1", role: "ADMIN" })).toBe(true);
+  });
+});
+
+describe("groupByStatus", () => {
+  it("splits by status, oldest first, and Done newest first", () => {
+    const d = (day: number) => new Date(`2026-11-${String(day).padStart(2, "0")}T00:00:00Z`);
+    const grouped = groupByStatus([
+      view("t2", { createdAt: d(5) }),
+      view("t1", { createdAt: d(2) }),
+      view("p1", { status: "IN_PLAN", createdAt: d(9) }),
+      view("p0", { status: "IN_PLAN", createdAt: d(3) }),
+      view("d1", { status: "DONE", doneAt: d(10) }),
+      view("d2", { status: "DONE", doneAt: d(20) }),
+      view("d3", { status: "DONE", doneAt: null, createdAt: d(15) }),
+    ]);
+    expect(grouped.TODO.map((i) => i.id)).toEqual(["t1", "t2"]);
+    expect(grouped.IN_PLAN.map((i) => i.id)).toEqual(["p0", "p1"]);
+    expect(grouped.DONE.map((i) => i.id)).toEqual(["d2", "d3", "d1"]);
+  });
+
+  it("returns empty columns for an empty list", () => {
+    expect(groupByStatus([])).toEqual({ TODO: [], IN_PLAN: [], DONE: [] });
+  });
+
+  it("falls back to the created date for a Done item missing doneAt on either side", () => {
+    const grouped = groupByStatus([
+      view("a", { status: "DONE", doneAt: null, createdAt: new Date("2026-11-02T00:00:00Z") }),
+      view("b", { status: "DONE", doneAt: null, createdAt: new Date("2026-11-09T00:00:00Z") }),
+    ]);
+    expect(grouped.DONE.map((i) => i.id)).toEqual(["b", "a"]);
+  });
+});
+
+describe("bucket list queries", () => {
+  beforeEach(() => vi.resetModules());
+
+  const row = (over: Record<string, unknown> = {}) => ({
+    id: "b1",
+    title: "Camping",
+    notes: "n",
+    status: "IN_PLAN",
+    season: "SUMMER",
+    seasonYear: 2027,
+    suggestedById: "u1",
+    driveFolderId: "f1",
+    coverFileId: null,
+    doneAt: null,
+    createdAt: new Date("2026-11-01T00:00:00Z"),
+    suggestedBy: { name: "Alice" },
+    hangouts: [
+      {
+        id: "h1",
+        title: "Lake day",
+        description: "A day on the water.",
+        status: "SCHEDULED",
+        startSlot: "2026-10-03T19:30",
+        stops: [
+          { durationMinutes: 30, arriveBy: null, type: "COMMUTE", title: "Drive" },
+          { durationMinutes: 120, arriveBy: null, type: "LOCATION", title: "Lac Saint-Louis" },
+        ],
+        attendees: [
+          { user: { name: "Bob", email: "b@x.test", avatarUrl: "https://img/b.png" } },
+          { user: { name: null, email: "cy@x.test", avatarUrl: null } },
+        ],
+        guests: [{ name: "Denmar" }],
+      },
+    ],
+    tags: [{ name: "outdoors" }, { name: "summer" }],
+    ...over,
+  });
+
+  async function load(prismaOver: Record<string, unknown>, photos?: unknown) {
+    const prisma = { bucketItem: prismaOver };
+    vi.doMock("@/lib/prisma", () => ({ prisma }));
+    vi.doMock("@/lib/drive", () => ({ listFolderPhotos: vi.fn().mockResolvedValue(photos) }));
+    return import("@/lib/bucket-list");
+  }
+
+  it("groups the whole list by status with names and tags resolved", async () => {
+    const findMany = vi
+      .fn()
+      .mockResolvedValue([
+        row(),
+        row({ id: "b2", status: "TODO", suggestedBy: null, hangouts: [] }),
+      ]);
+    const { getBucketList } = await load({ findMany });
+    const list = await getBucketList();
+    expect(findMany).toHaveBeenCalledOnce();
+    expect(list.IN_PLAN[0]).toMatchObject({
+      place: "Lac Saint-Louis",
+      description: "A day on the water.",
+      people: [
+        { name: "Bob", avatarUrl: "https://img/b.png", member: true },
+        { name: "cy", avatarUrl: null, member: true },
+        { name: "Denmar", avatarUrl: null, member: false },
+      ],
+      id: "b1",
+      suggestedByName: "Alice",
+      hangoutId: "h1",
+      hangoutTitle: "Lake day",
+      hangoutEnded: true,
+      tags: ["outdoors", "summer"],
+    });
+    expect(list.TODO[0]).toMatchObject({
+      id: "b2",
+      suggestedByName: null,
+      hangoutId: null,
+      hangoutTitle: null,
+      hangoutEnded: false,
+    });
+  });
+
+  it("looks in each Done item's folder for its cover and photo count", async () => {
+    const grouped = { TODO: [view("t1")], IN_PLAN: [], DONE: [] as BucketItemView[] };
+    const withFolder = view("d1", { status: "DONE", driveFolderId: "f1" });
+    const noFolder = view("d2", { status: "DONE" });
+    grouped.DONE.push(withFolder, noFolder);
+
+    const ok = await load(
+      {},
+      {
+        state: "ok",
+        photos: [
+          { id: "p1", name: "a.jpg" },
+          { id: "p2", name: "b.jpg" },
+        ],
+      }
+    );
+    const covered = await ok.withPhotoCovers(grouped);
+    expect(covered.DONE[0]).toMatchObject({ photoCount: 2, firstPhotoId: "p1" });
+    expect(covered.DONE[1]).toMatchObject({ photoCount: null, firstPhotoId: null });
+    expect(covered.TODO).toBe(grouped.TODO);
+
+    vi.resetModules();
+    const failed = await load({}, { state: "not-shared" });
+    expect((await failed.withPhotoCovers(grouped)).DONE[0]).toMatchObject({
+      photoCount: 0,
+      firstPhotoId: null,
+    });
+  });
+
+  it("finds one item by id, or null", async () => {
+    const findUnique = vi.fn().mockResolvedValueOnce(row()).mockResolvedValueOnce(null);
+    const { getBucketItem } = await load({ findUnique });
+    expect(await getBucketItem("b1")).toMatchObject({ id: "b1", driveFolderId: "f1" });
+    expect(await getBucketItem("nope")).toBeNull();
+  });
+
+  it("shows an item's current hangout: the newest one that was not cancelled", async () => {
+    const findMany = vi.fn().mockResolvedValue([row()]);
+    const { getBucketList } = await load({ findMany });
+    await getBucketList();
+    const include = findMany.mock.calls[0][0].include;
+    expect(include.hangouts).toMatchObject({
+      where: { status: { not: "CANCELLED" } },
+      orderBy: { createdAt: "desc" },
+      take: 1,
+    });
+  });
+
+  it("finds the item a hangout belongs to, or null", async () => {
+    const findFirst = vi.fn().mockResolvedValueOnce(row()).mockResolvedValueOnce(null);
+    const { getBucketItemForHangout } = await load({ findFirst });
+    expect(await getBucketItemForHangout("h1")).toMatchObject({ id: "b1", hangoutId: "h1" });
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { hangouts: { some: { id: "h1" } } } })
+    );
+    expect(await getBucketItemForHangout("h2")).toBeNull();
+  });
+
+  it("lists the To do items a hangout can be made from", async () => {
+    const findMany = vi.fn().mockResolvedValue([
+      {
+        id: "b1",
+        title: "Camping",
+        notes: "tent",
+        season: "SUMMER",
+        seasonYear: 2027,
+        suggestedBy: { name: "Alice" },
+      },
+      {
+        id: "b2",
+        title: "Camping",
+        notes: null,
+        season: null,
+        seasonYear: null,
+        suggestedBy: null,
+      },
+    ]);
+    const { getPlannableItems } = await load({ findMany });
+
+    expect(await getPlannableItems()).toEqual([
+      { id: "b1", title: "Camping", notes: "tent", detail: "Summer 2027 · by Alice" },
+      { id: "b2", title: "Camping", notes: null, detail: "by someone" },
+    ]);
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { status: "TODO" } }));
+  });
+});
+
+describe("noteProse and noteWhere", () => {
+  const notes = "Where: La Voie\nWith: Abisan, Denmar\nCollecting the yearbooks.";
+
+  it("keeps only the prose of a backfilled note", () => {
+    expect(noteProse(notes)).toBe("Collecting the yearbooks.");
+    expect(noteProse("Where: La Voie\nWith: A")).toBeNull();
+    expect(noteProse(null)).toBeNull();
+    expect(noteProse("Pick one Saturday.")).toBe("Pick one Saturday.");
+  });
+
+  it("reads the place from the Where line", () => {
+    expect(noteWhere(notes)).toBe("La Voie");
+    expect(noteWhere("no place here")).toBeNull();
+    expect(noteWhere(null)).toBeNull();
+  });
+});
