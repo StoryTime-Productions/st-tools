@@ -25,7 +25,7 @@ export function BucketLink({
       </CardHeader>
       <CardContent className="flex flex-wrap items-center gap-2">
         <Link
-          href="/bucket-list"
+          href={`/bucket-list?item=${item.id}`}
           className="inline-flex min-h-11 items-center text-sm font-medium break-words underline-offset-4 hover:underline md:min-h-0"
         >
           {item.title}

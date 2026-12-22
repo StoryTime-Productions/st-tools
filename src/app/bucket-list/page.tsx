@@ -21,6 +21,11 @@ export default async function BucketListPage({
   const modal = open ? { item: open, timeline: await getItemTimeline(open.id) } : null;
 
   return (
-    <BucketListView grouped={grouped} viewer={{ id: user.id, role: user.role }} modal={modal} />
+    <BucketListView
+      grouped={grouped}
+      viewer={{ id: user.id, role: user.role }}
+      modal={modal}
+      missingItem={Boolean(itemId) && !open}
+    />
   );
 }
