@@ -1,6 +1,6 @@
 import type { CarPassenger, HangoutCarItem, HangoutTransitItem } from "@/lib/hangouts";
 import type { CarSchedule, StopRoute } from "@/lib/routes";
-import { lineName } from "@/lib/transit-names";
+import { badgeText, legBadge } from "@/lib/transit-badges";
 
 export type LatLon = [number, number];
 
@@ -121,10 +121,10 @@ export function toMapCar(car: HangoutCarItem, homeOf: (userId: string) => LatLon
   };
 }
 
-/** Leg label for the hover: "Eve · STM 2", or "Eve · walk" for a walking leg. */
+/** Leg label for the hover: "Eve · Orange line", "Eve · Bus 160", "Eve · Uber" or "Eve · walk". */
 function legLabel(name: string, leg: { mode: string; agency?: string; line?: string }) {
-  if (leg.mode === "WALK") return `${name} · walk`;
-  return `${name} · ${lineName(leg)}`;
+  const text = badgeText(legBadge(leg));
+  return `${name} · ${leg.mode === "WALK" ? text.toLowerCase() : text}`;
 }
 
 /** Each rider keeps one colour for both of their trips. */

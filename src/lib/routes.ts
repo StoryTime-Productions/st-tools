@@ -1,7 +1,13 @@
-import { HangoutStatus, PassengerPointKind, Prisma, RideDirection } from "@prisma/client";
+import {
+  HangoutStatus,
+  PassengerPointKind,
+  Prisma,
+  RideDirection,
+  TransitMode,
+} from "@prisma/client";
 import { addDays, torontoToUtc } from "@/lib/calendar";
 import { scheduleStops } from "@/lib/itinerary";
-import { planTransit, type TransitPlan, type TransitResult } from "@/lib/otp";
+import { planTransit, planUber, type TransitPlan, type TransitResult } from "@/lib/otp";
 import { prisma } from "@/lib/prisma";
 import { routeLegs, routeVia, type Point } from "@/lib/tomtom";
 import { getStopWeather, weatherDelay } from "@/lib/weather";
@@ -89,6 +95,7 @@ export type TransitRoute = (TransitPlan | { error: string }) & { computedAt: str
 type RoutableTransit = {
   id: string;
   direction: RideDirection;
+  mode: TransitMode;
   startLat: number;
   startLon: number;
   destLat: number | null;
@@ -106,11 +113,12 @@ async function routeTransits(
     transits.map(async (row): Promise<TransitResult> => {
       if (!first || !last) return { error: "No stop has an address on the map" };
       const from = { lat: row.startLat, lon: row.startLon };
+      const plan = row.mode === TransitMode.UBER ? planUber : planTransit;
       if (row.direction === RideDirection.PICKUP)
-        return planTransit({ from, to: first.point, arriveAt: instant(first.at) });
+        return plan({ from, to: first.point, arriveAt: instant(first.at) });
       const to = located(row.destLat, row.destLon);
       if (!to) return { error: "No destination on the map" };
-      return planTransit({ from, to, departAt: instant(last.end) });
+      return plan({ from, to, departAt: instant(last.end) });
     })
   );
   const computedAt = new Date().toISOString();
@@ -127,6 +135,7 @@ async function routeTransits(
 const TRANSIT = {
   id: true,
   direction: true,
+  mode: true,
   startLat: true,
   startLon: true,
   destLat: true,
@@ -140,6 +149,7 @@ export async function recomputeTransit(hangoutId: string) {
     select: {
       status: true,
       startSlot: true,
+      backfilledAt: true,
       stops: {
         select: { lat: true, lon: true, durationMinutes: true, arriveBy: true },
         orderBy: { position: "asc" },
@@ -148,6 +158,8 @@ export async function recomputeTransit(hangoutId: string) {
     },
   });
   if (hangout?.status !== HangoutStatus.SCHEDULED || !hangout.startSlot) return;
+  // A past hangout keeps the commute it was written with; re-planning would replace it with today's.
+  if (hangout.backfilledAt) return;
   const { instant, first, last } = placeStops(hangout.startSlot, hangout.stops);
   await routeTransits(hangout.transit, first, last, instant);
 }
@@ -160,6 +172,7 @@ export async function recomputeRoutes(hangoutId: string) {
     select: {
       status: true,
       startSlot: true,
+      backfilledAt: true,
       stops: {
         select: { lat: true, lon: true, durationMinutes: true, arriveBy: true },
         orderBy: { position: "asc" },
@@ -190,6 +203,7 @@ export async function recomputeRoutes(hangoutId: string) {
     },
   });
   if (hangout?.status !== HangoutStatus.SCHEDULED || !hangout.startSlot) return;
+  if (hangout.backfilledAt) return;
 
   const { startDay, instant, placed, first, last } = placeStops(hangout.startSlot, hangout.stops);
 

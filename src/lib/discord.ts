@@ -29,6 +29,8 @@ export interface DiscordRow {
 }
 
 export interface DiscordMessage {
+  /** Plain text above the embeds. Posting it never mentions anyone. */
+  content?: string;
   embeds: DiscordEmbed[];
   components?: DiscordRow[];
 }
@@ -51,7 +53,11 @@ async function discordCall<T>(method: string, path: string, body: unknown): Prom
 }
 
 function payload(message: DiscordMessage) {
-  return { embeds: message.embeds, components: message.components ?? [] };
+  return {
+    ...(message.content ? { content: message.content, allowed_mentions: { parse: [] } } : {}),
+    embeds: message.embeds,
+    components: message.components ?? [],
+  };
 }
 
 export async function postToChannel(

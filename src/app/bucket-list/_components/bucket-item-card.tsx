@@ -1,0 +1,222 @@
+"use client";
+
+import { useRef, useState, useTransition } from "react";
+import Link from "next/link";
+import {
+  CalendarClock,
+  CalendarDays,
+  CalendarPlus,
+  CheckCircle2,
+  Circle,
+  History,
+  MoreHorizontal,
+  Pencil,
+  Sun,
+  Trash2,
+} from "lucide-react";
+import { toast } from "sonner";
+import { deleteBucketItemAction } from "@/app/actions/bucket-list";
+import type { BucketViewer } from "@/app/bucket-list/_components/bucket-list-view";
+import { BucketItemDialog } from "@/app/bucket-list/_components/bucket-item-dialog";
+import { DoneCard } from "@/app/bucket-list/_components/done-card";
+import { HangoutDialog } from "@/app/hub/_components/hangout-dialog";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  canManageItem,
+  seasonLabel,
+  statusLabel,
+  type BucketItemView,
+  type BucketStatus,
+} from "@/lib/bucket-list-core";
+import { projectInitials } from "@/lib/hub-format";
+import { cn } from "@/lib/utils";
+
+const STATUS_ICON: Record<BucketStatus, typeof Circle> = {
+  TODO: Circle,
+  IN_PLAN: CalendarClock,
+  DONE: CheckCircle2,
+};
+
+export function BucketItemCard({ item, viewer }: { item: BucketItemView; viewer: BucketViewer }) {
+  const [isPending, startTransition] = useTransition();
+  const [editing, setEditing] = useState(false);
+  const [planning, setPlanning] = useState(false);
+  const [confirm, confirmDialog] = useConfirm();
+  // the menu item that opens the edit dialog or the delete confirm is gone by the time they close
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const done = item.status === "DONE";
+  const canManage = canManageItem(item, viewer);
+  // only an admin turns a To do item into a hangout; nobody moves an item between columns by hand
+  const canPlan = viewer.role === "ADMIN" && item.status === "TODO";
+  const StatusIcon = STATUS_ICON[item.status];
+  const season = seasonLabel(item.season, item.seasonYear);
+
+  function handlePlanOpenChange(open: boolean) {
+    setPlanning(open);
+    if (!open) requestAnimationFrame(() => menuButton.current?.focus());
+  }
+
+  function handleEditOpenChange(open: boolean) {
+    setEditing(open);
+    if (!open) requestAnimationFrame(() => menuButton.current?.focus());
+  }
+
+  async function handleDelete() {
+    const confirmed = await confirm(`"${item.title}" will be deleted. This can't be undone.`, {
+      title: "Delete this item?",
+      confirmLabel: "Delete",
+      destructive: true,
+      returnFocusTo: () => menuButton.current,
+    });
+    if (!confirmed) return;
+    startTransition(async () => {
+      const result = await deleteBucketItemAction(item.id);
+      if ("error" in result) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success("Item deleted");
+    });
+  }
+
+  const menu =
+    canManage || canPlan ? (
+      <>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              ref={menuButton}
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={`Actions for ${item.title}`}
+              disabled={isPending}
+              className="size-11 shrink-0 rounded-2xl sm:size-9"
+            >
+              <MoreHorizontal aria-hidden="true" className="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {canPlan ? (
+              <DropdownMenuItem className="max-md:min-h-11" onSelect={() => setPlanning(true)}>
+                <CalendarPlus aria-hidden="true" />
+                Plan a hangout
+              </DropdownMenuItem>
+            ) : null}
+            {canManage ? (
+              <>
+                <DropdownMenuItem className="max-md:min-h-11" onSelect={() => setEditing(true)}>
+                  <Pencil aria-hidden="true" />
+                  Edit
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  variant="destructive"
+                  className="max-md:min-h-11"
+                  onSelect={handleDelete}
+                >
+                  <Trash2 aria-hidden="true" />
+                  Delete
+                </DropdownMenuItem>
+              </>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {/* mounted only while open, so every open starts from the saved item */}
+        {editing ? <BucketItemDialog item={item} open onOpenChange={handleEditOpenChange} /> : null}
+        {planning ? (
+          <HangoutDialog
+            open
+            onOpenChange={handlePlanOpenChange}
+            initialItemId={item.id}
+            items={[{ id: item.id, title: item.title, notes: item.notes, detail: "" }]}
+          />
+        ) : null}
+      </>
+    ) : null;
+
+  if (done) {
+    return (
+      <>
+        <DoneCard item={item} href={`/bucket-list?item=${item.id}`} actions={menu} />
+        {confirmDialog}
+      </>
+    );
+  }
+
+  return (
+    <article className="border-border/70 bg-background/85 flex items-start gap-1 rounded-3xl border p-3 pr-2">
+      <div
+        className={cn(
+          "flex size-11 shrink-0 items-center justify-center sm:size-9",
+          "text-muted-foreground"
+        )}
+      >
+        <StatusIcon aria-hidden="true" className="size-5" />
+        <span className="sr-only">{statusLabel(item.status)}</span>
+      </div>
+
+      <div className="min-w-0 flex-1 space-y-2 py-1.5">
+        <h3 className="font-medium break-words">{item.title}</h3>
+        {item.notes ? (
+          <p className="text-sm leading-6 break-words whitespace-pre-line">{item.notes}</p>
+        ) : null}
+        {item.hangoutId ? (
+          <Link
+            href={`/hub/hangouts/${item.hangoutId}`}
+            className="hover:bg-accent focus-visible:ring-ring/50 -ml-2 flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-medium break-words underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] md:min-h-0 md:py-0.5"
+          >
+            <CalendarDays aria-hidden="true" className="size-4 shrink-0" />
+            <span className="sr-only">Hangout: </span>
+            {item.hangoutTitle ?? "Hangout"}
+          </Link>
+        ) : null}
+        {item.hangoutId ? (
+          <Link
+            href={`/bucket-list?item=${item.id}`}
+            scroll={false}
+            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 -ml-2 inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] md:min-h-0 md:py-0.5"
+          >
+            <History aria-hidden="true" className="size-4 shrink-0" />
+            Timeline
+          </Link>
+        ) : null}
+        {season || item.tags.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {season ? (
+              <Badge variant="outline">
+                <Sun aria-hidden="true" />
+                <span className="sr-only">Season: </span>
+                {season}
+              </Badge>
+            ) : null}
+            {item.tags.map((tag) => (
+              <Badge key={tag} variant="outline">
+                {tag}
+              </Badge>
+            ))}
+          </div>
+        ) : null}
+        <p className="text-muted-foreground flex items-center gap-2 text-xs">
+          <Avatar className="size-5">
+            <AvatarFallback className="text-[9px]">
+              {projectInitials(item.suggestedByName ?? "?")}
+            </AvatarFallback>
+          </Avatar>
+          <span>{item.suggestedByName ?? "Someone"}</span>
+        </p>
+      </div>
+
+      {menu}
+      {confirmDialog}
+    </article>
+  );
+}

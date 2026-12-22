@@ -11,6 +11,7 @@ import {
 } from "@prisma/client";
 import { getCurrentUser } from "@/lib/get-current-user";
 import { queueUpdate } from "@/lib/hangout-updates";
+import { logHangoutEvent } from "@/lib/hangout-events";
 import { hangoutEnded } from "@/lib/hangouts";
 import { prisma } from "@/lib/prisma";
 import { clearFromRides, goingUser } from "@/lib/rides";
@@ -64,7 +65,7 @@ async function ownedCar(carId: string) {
   if (!car) return { error: CAR_GONE } as const;
   if (car.driverId !== user.id && user.role !== Role.ADMIN) return { error: NOT_YOURS } as const;
   if (await hangoutEnded(car.hangoutId)) return { error: ENDED } as const;
-  return { car };
+  return { car, userId: user.id };
 }
 
 const startAddressSchema = z
@@ -111,6 +112,13 @@ export async function offerCarAction(
       data: { hangoutId, driverId: going.user.id, seats: parsedSeats.data },
     }),
   ]);
+  await logHangoutEvent({
+    hangoutId,
+    actorId: going.user.id,
+    kind: "rides.car-added",
+    summary: `{actor} offered a car (${parsedSeats.data} seats)`,
+    after: { seats: parsedSeats.data },
+  });
   await queueUpdate(
     hangoutId,
     "Carpools",
@@ -156,6 +164,14 @@ export async function updateCarAction(
       ...(start && { startAddress: start.address, startLat: start.lat, startLon: start.lon }),
     },
   });
+  await logHangoutEvent({
+    hangoutId: car.hangoutId,
+    actorId: owned.userId,
+    kind: "rides.car-edited",
+    summary: `{actor} changed ${personName(car.driver)}'s car`,
+    before: { seats: car.seats, startAddress: car.startAddress },
+    after: { seats: parsed.data.seats, startAddress: start ? start.address : car.startAddress },
+  });
   await reroute(car.hangoutId);
   return { success: true };
 }
@@ -165,6 +181,13 @@ export async function removeCarAction(carId: string): Promise<CarpoolActionResul
   if (!owned.car) return { error: owned.error };
 
   await prisma.hangoutCar.delete({ where: { id: owned.car.id } });
+  await logHangoutEvent({
+    hangoutId: owned.car.hangoutId,
+    actorId: owned.userId,
+    kind: "rides.car-removed",
+    summary: `{actor} removed ${personName(owned.car.driver)}'s car`,
+    before: { seats: owned.car.seats },
+  });
   await queueUpdate(
     owned.car.hangoutId,
     "Carpools",
@@ -283,6 +306,13 @@ export async function assignPassengerAction(
       return { error: `${name} was just added to a car for the ${list}` };
     throw error;
   }
+  await logHangoutEvent({
+    hangoutId: car.hangoutId,
+    actorId: owned.userId,
+    kind: "rides.assigned",
+    summary: `{actor} put ${name} on ${personName(car.driver)}'s ${list} list`,
+    after: { riderId: userId, direction, point: chosen.kind },
+  });
   if (!existing)
     await queueUpdate(car.hangoutId, "Carpools", "—", `${personName(car.driver)} ${verb} ${name}`);
   await reroute(car.hangoutId);
@@ -307,6 +337,13 @@ export async function unassignPassengerAction(
       OR: [{ userId }, { viaUserId: userId }],
     },
   });
+  await logHangoutEvent({
+    hangoutId: owned.car.hangoutId,
+    actorId: owned.userId,
+    kind: "rides.unassigned",
+    summary: `{actor} took a rider off ${personName(owned.car.driver)}'s ${wording[direction].list} list`,
+    before: { riderId: userId, direction },
+  });
   await reroute(owned.car.hangoutId);
   return { success: true };
 }
@@ -317,6 +354,12 @@ export async function recomputeRoutesAction(hangoutId: string): Promise<CarpoolA
   if (!uuid.safeParse(hangoutId).success) return { error: "Hangout not found" };
   if (await hangoutEnded(hangoutId)) return { error: ENDED };
 
+  await logHangoutEvent({
+    hangoutId,
+    actorId: user.id,
+    kind: "rides.recomputed",
+    summary: "{actor} recomputed the routes",
+  });
   await reroute(hangoutId);
   return { success: true };
 }

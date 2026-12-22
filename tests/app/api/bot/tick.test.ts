@@ -5,9 +5,25 @@ async function load() {
   const flushUpdates = vi.fn().mockResolvedValue(2);
   const sendPaymentReminders = vi.fn().mockResolvedValue(3);
   vi.doMock("@/lib/bot-tick", () => ({ sendNudges, flushUpdates, sendPaymentReminders }));
+  const remindMissedDeadlines = vi.fn().mockResolvedValue(4);
+  const finishDueHangouts = vi.fn().mockResolvedValue(5);
+  const announcePhotoFolders = vi.fn().mockResolvedValue(6);
+  vi.doMock("@/lib/hangout-done", () => ({
+    remindMissedDeadlines,
+    finishDueHangouts,
+    announcePhotoFolders,
+  }));
   vi.doMock("@/lib/hangout-discord", () => ({ siteUrl: async () => "https://tools.test" }));
   const route = await import("@/app/api/bot/tick/route");
-  return { route, sendNudges, flushUpdates, sendPaymentReminders };
+  return {
+    route,
+    sendNudges,
+    flushUpdates,
+    sendPaymentReminders,
+    remindMissedDeadlines,
+    finishDueHangouts,
+    announcePhotoFolders,
+  };
 }
 
 const tick = (auth: string | null) =>
@@ -31,14 +47,24 @@ describe("POST /api/bot/tick", () => {
     expect(mod.sendNudges).not.toHaveBeenCalled();
     expect(mod.flushUpdates).not.toHaveBeenCalled();
     expect(mod.sendPaymentReminders).not.toHaveBeenCalled();
+    expect(mod.finishDueHangouts).not.toHaveBeenCalled();
   });
 
-  it("runs the three rules and reports how many messages each sent", async () => {
+  it("runs every rule and reports how many each handled", async () => {
     const mod = await load();
 
     const res = await mod.route.POST(tick("Bearer s3cret"));
 
-    expect(await res.json()).toEqual({ ok: true, nudges: 1, updates: 2, reminders: 3 });
+    expect(await res.json()).toEqual({
+      ok: true,
+      nudges: 1,
+      updates: 2,
+      reminders: 3,
+      missedDeadlines: 4,
+      finished: 5,
+      photoFolders: 6,
+    });
+    expect(mod.remindMissedDeadlines).toHaveBeenCalledWith("https://tools.test");
     expect(mod.sendNudges).toHaveBeenCalledWith("https://tools.test");
     expect(mod.flushUpdates).toHaveBeenCalledWith("https://tools.test");
     expect(mod.sendPaymentReminders).toHaveBeenCalledWith("https://tools.test");

@@ -5,6 +5,7 @@ import { HubAdminActions } from "@/app/hub/_components/hub-admin-actions";
 import { HubTabs } from "@/app/hub/_components/hub-tabs";
 import { ProjectOverview } from "@/app/hub/_components/project-overview";
 import { getCurrentUser } from "@/lib/get-current-user";
+import { getPlannableItems } from "@/lib/bucket-list";
 import { getHangoutSummaries } from "@/lib/hangouts";
 import { getInitiativeOptions, getProjectSummaries } from "@/lib/hub";
 
@@ -13,16 +14,17 @@ export default async function HubPage() {
   if (!user) redirect("/auth/sign-in");
 
   const isAdmin = user.role === "ADMIN";
-  const [projects, initiatives, hangouts] = await Promise.all([
+  const [projects, initiatives, hangouts, items] = await Promise.all([
     getProjectSummaries(),
     isAdmin ? getInitiativeOptions() : Promise.resolve([]),
     getHangoutSummaries(user.id),
+    isAdmin ? getPlannableItems() : Promise.resolve([]),
   ]);
 
   return (
     <div className="space-y-6">
       <HubTabs active="/hub" />
-      {isAdmin ? <HubAdminActions initiatives={initiatives} /> : null}
+      {isAdmin ? <HubAdminActions initiatives={initiatives} items={items} /> : null}
 
       {projects.length === 0 && hangouts.length === 0 ? (
         <Card className="border-border/70 bg-background/85 rounded-3xl shadow-none">

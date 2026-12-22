@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const HANGOUT_ID = "22222222-2222-4222-8222-222222222222";
 const IDEA_ID = "55555555-5555-4555-8555-555555555555";
+const ITEM_ID = "66666666-6666-4666-8666-666666666666";
 const THREAD = "https://discord.com/channels/123/456";
 const admin = { id: "33333333-3333-4333-8333-333333333333", role: "ADMIN" };
 const member = { id: "44444444-4444-4444-8444-444444444444", role: "MEMBER" };
@@ -24,7 +25,13 @@ async function loadModule() {
         windowEndHour: 11,
       }),
     },
+    hangoutEvent: {
+      create: vi.fn(),
+      findFirst: vi.fn().mockResolvedValue(null),
+      update: vi.fn(),
+    },
     hangoutAvailability: {
+      findUnique: vi.fn().mockResolvedValue(null),
       findMany: vi.fn().mockResolvedValue([]),
       update: vi.fn(),
       delete: vi.fn(),
@@ -47,8 +54,23 @@ async function loadModule() {
       createMany: vi.fn(),
       upsert: vi.fn(),
     },
+    bucketItem: {
+      findUnique: vi.fn().mockResolvedValue({ title: "Beach trip" }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
+    user: {
+      findUnique: vi.fn().mockResolvedValue({
+        id: "77777777-7777-4777-8777-777777777777",
+        name: "Sam",
+        email: "sam@x.test",
+      }),
+    },
     hangoutIdea: {
-      findFirst: vi.fn().mockResolvedValue({ title: "Karaoke", details: "Friday?" }),
+      findFirst: vi.fn().mockResolvedValue({
+        title: "Karaoke",
+        details: "Friday?",
+        proposerDiscordId: "d1",
+      }),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
@@ -118,10 +140,24 @@ describe("hangout actions", () => {
     const mod = await loadModule();
 
     await expect(
-      mod.createHangoutAction({ title: "  Beach day ", description: "", discordThreadUrl: THREAD })
+      mod.createHangoutAction({
+        title: "  Beach day ",
+        description: "",
+        discordThreadUrl: THREAD,
+        bucketItemId: ITEM_ID,
+      })
     ).resolves.toEqual({ success: true, hangoutId: HANGOUT_ID });
+    expect(mod.prisma.bucketItem.updateMany).toHaveBeenCalledWith({
+      where: { id: ITEM_ID, status: "TODO" },
+      data: { status: "IN_PLAN" },
+    });
     expect(mod.prisma.hangout.create).toHaveBeenCalledWith({
-      data: { title: "Beach day", description: null, discordThreadUrl: THREAD },
+      data: {
+        title: "Beach day",
+        description: null,
+        discordThreadUrl: THREAD,
+        bucketItemId: ITEM_ID,
+      },
       select: { id: true },
     });
     expect(mod.announceHangout).toHaveBeenCalledWith(HANGOUT_ID);
@@ -129,24 +165,60 @@ describe("hangout actions", () => {
     expect(mod.revalidatePath).toHaveBeenCalledWith(`/hub/hangouts/${HANGOUT_ID}`);
   });
 
+  it("only makes a hangout from a To do item that still exists", async () => {
+    const mod = await loadModule();
+    const values = { title: "Beach", description: null, discordThreadUrl: null };
+
+    await expect(mod.createHangoutAction({ ...values, bucketItemId: "nope" })).resolves.toEqual({
+      error: "Pick a bucket-list item",
+    });
+
+    mod.prisma.bucketItem.findUnique.mockResolvedValueOnce(null);
+    await expect(mod.createHangoutAction({ ...values, bucketItemId: ITEM_ID })).resolves.toEqual({
+      error: "That bucket-list item no longer exists.",
+    });
+
+    mod.prisma.bucketItem.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(mod.createHangoutAction({ ...values, bucketItemId: ITEM_ID })).resolves.toEqual({
+      error: "That item is already planned or done.",
+    });
+    expect(mod.prisma.hangout.create).not.toHaveBeenCalled();
+
+    mod.prisma.$transaction.mockRejectedValueOnce(new Error("db down"));
+    await expect(mod.createHangoutAction({ ...values, bucketItemId: ITEM_ID })).rejects.toThrow(
+      "db down"
+    );
+  });
+
   it("rejects bad input and non-admins", async () => {
     const mod = await loadModule();
 
     await expect(
-      mod.createHangoutAction({ title: " ", description: null, discordThreadUrl: null })
+      mod.createHangoutAction({
+        title: " ",
+        description: null,
+        discordThreadUrl: null,
+        bucketItemId: ITEM_ID,
+      })
     ).resolves.toEqual({ error: "Title is required" });
     await expect(
       mod.createHangoutAction({
         title: "Beach",
         description: null,
         discordThreadUrl: "https://example.com/x",
+        bucketItemId: ITEM_ID,
       })
     ).resolves.toEqual({ error: "Thread link must be a discord.com/channels/... link" });
 
     mod.getCurrentUser.mockResolvedValue(member);
     const forbidden = { error: "Forbidden: Admin access required" };
     await expect(
-      mod.createHangoutAction({ title: "Beach", description: null, discordThreadUrl: null })
+      mod.createHangoutAction({
+        title: "Beach",
+        description: null,
+        discordThreadUrl: null,
+        bucketItemId: ITEM_ID,
+      })
     ).resolves.toEqual(forbidden);
     await expect(
       mod.updateHangoutAction({
@@ -187,6 +259,10 @@ describe("hangout actions", () => {
     expect(mod.prisma.hangout.updateMany).toHaveBeenLastCalledWith({
       where: { id: HANGOUT_ID },
       data: { status: "CANCELLED" },
+    });
+    expect(mod.prisma.bucketItem.updateMany).toHaveBeenLastCalledWith({
+      where: { hangouts: { some: { id: HANGOUT_ID } }, status: "IN_PLAN" },
+      data: { status: "TODO" },
     });
     expect(mod.announceCancel).toHaveBeenCalledWith(HANGOUT_ID);
     expect(mod.refreshAnnouncement).toHaveBeenCalledWith(HANGOUT_ID);
@@ -266,7 +342,18 @@ describe("hangout actions", () => {
       hangoutId: HANGOUT_ID,
     });
     expect(mod.prisma.hangout.create).toHaveBeenCalledWith({
-      data: { title: "Karaoke", description: "Friday?" },
+      data: {
+        title: "Karaoke",
+        description: "Friday?",
+        bucketItem: {
+          create: {
+            title: "Karaoke",
+            notes: "Friday?",
+            status: "IN_PLAN",
+            suggestedById: "77777777-7777-4777-8777-777777777777",
+          },
+        },
+      },
       select: { id: true },
     });
     expect(mod.prisma.hangoutIdea.updateMany).toHaveBeenCalledWith({

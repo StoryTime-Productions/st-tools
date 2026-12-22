@@ -270,7 +270,7 @@ describe("Itinerary", () => {
     );
     expect(screen.queryByText(/cash each/)).not.toBeInTheDocument();
   });
-  it("shows a forecast chip per stop with warnings and the Open-Meteo credit", () => {
+  it("shows a forecast chip per stop with warnings", () => {
     render(
       <Itinerary
         hangoutId="h1"
@@ -296,10 +296,7 @@ describe("Itinerary", () => {
     expect(items[1]).toHaveTextContent("Partly cloudy, 11°C · 5% precipitation");
     expect(items[1]).not.toHaveTextContent("precipitationSnow");
     expect(items[2]).toHaveTextContent("No forecast (stop not on the map)");
-    expect(screen.getByRole("link", { name: "Open-Meteo.com" })).toHaveAttribute(
-      "href",
-      "https://open-meteo.com/"
-    );
+    expect(screen.queryByText(/Open-Meteo/)).not.toBeInTheDocument();
   });
 
   it("explains forecasts that are too far out or unavailable", () => {

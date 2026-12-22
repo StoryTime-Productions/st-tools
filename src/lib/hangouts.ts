@@ -6,6 +6,7 @@ import type {
   PaymentStatus,
   RideDirection,
   StopType,
+  TransitMode,
 } from "@prisma/client";
 import type { AvailabilityResponse } from "@/lib/availability";
 import { scheduleStops, spanDays } from "@/lib/itinerary";
@@ -42,6 +43,7 @@ export interface HangoutDetail extends HangoutSummary {
   windowEndHour: number;
   availabilityDeadline: Date | null;
   attendees: HangoutAttendeeItem[];
+  guests: HangoutGuestItem[];
   transit: HangoutTransitItem[];
   stops: HangoutStopItem[];
   cars: HangoutCarItem[];
@@ -49,10 +51,21 @@ export interface HangoutDetail extends HangoutSummary {
   stopRoute: StopRoute | null;
 }
 
+/** Someone who came along but is not on the roster: brought by a member, maybe in a member's car. */
+export interface HangoutGuestItem {
+  id: string;
+  name: string;
+  plusOneOfId: string | null;
+  /** The car they rode in, when it is on the hangout. */
+  carId: string | null;
+}
+
 export interface HangoutAttendeeItem {
   userId: string;
   name: string;
   status: AttendanceStatus;
+  /** How they got there and back, in words (a past hangout's note). */
+  commute: string | null;
   /** Going with no car list entry and no transit choice for that direction (R6); drivers excluded. */
   needsRide: { pickup: boolean; dropoff: boolean };
 }
@@ -61,6 +74,8 @@ export interface HangoutTransitItem {
   userId: string;
   name: string;
   direction: RideDirection;
+  /** Public transit, or an Uber (planned as a drive). */
+  mode: TransitMode;
   startAddress: string;
   startLat: number;
   startLon: number;
@@ -253,12 +268,22 @@ export async function getHangoutDetail(hangoutId: string): Promise<HangoutDetail
       availabilityDeadline: true,
       idea: { select: { proposerName: true } },
       attendees: {
-        select: { userId: true, status: true, user: { select: { name: true, email: true } } },
+        select: {
+          userId: true,
+          status: true,
+          commute: true,
+          user: { select: { name: true, email: true } },
+        },
         orderBy: { user: { name: "asc" } },
+      },
+      guests: {
+        select: { id: true, name: true, plusOneOfId: true, carId: true },
+        orderBy: { createdAt: "asc" },
       },
       transit: {
         select: {
           direction: true,
+          mode: true,
           startAddress: true,
           startLat: true,
           startLon: true,
@@ -377,7 +402,7 @@ export async function getHangoutDetail(hangoutId: string): Promise<HangoutDetail
       userId: user.id,
       name: user.name ?? user.email,
     })),
-    attendees: attendees.map(({ userId, status, user }) => {
+    attendees: attendees.map(({ userId, status, commute, user }) => {
       const covered = (direction: RideDirection) =>
         cars.some(
           (car) =>
@@ -387,6 +412,7 @@ export async function getHangoutDetail(hangoutId: string): Promise<HangoutDetail
       return {
         userId,
         status,
+        commute,
         name: user.name ?? user.email,
         needsRide: {
           pickup: status === "GOING" && !covered("PICKUP"),

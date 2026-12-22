@@ -7,9 +7,11 @@ import { useRun } from "@/app/hub/hangouts/[hangoutId]/_components/use-run";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SegmentedToggle } from "@/components/ui/segmented-toggle";
+import { RouteStrip } from "@/components/transit/line-badge";
 import { TRIP_PLANNERS } from "@/lib/commute-map";
 import type { HangoutTransitItem } from "@/lib/hangouts";
-import { lineName } from "@/lib/transit-names";
+import type { TransitMode } from "@prisma/client";
 
 export interface TransitStop {
   id: string;
@@ -29,16 +31,17 @@ const clock = (iso: string) =>
     minute: "2-digit",
   });
 
-/** When to leave and what to catch; metro is named by line only, never by departure time. */
-function routeText(route: NonNullable<HangoutTransitItem["route"]>) {
-  if ("error" in route) return null;
-  const lines = route.legs.filter((leg) => leg.mode !== "WALK").map(lineName);
-  return `Leave ${clock(route.start)} · ${lines.length > 0 ? `take ${lines.join(", then ")}` : "walk"} · ${route.minutes} min`;
-}
-
+/** The planned trip as line badges, when to leave and how long; metro is never shown by departure time. */
 function RouteLine({ route }: { route: HangoutTransitItem["route"] }) {
-  const text = route ? routeText(route) : null;
-  if (text) return <p className="text-muted-foreground text-sm">{text}</p>;
+  if (route && !("error" in route))
+    return (
+      <div className="space-y-1 text-sm">
+        <RouteStrip legs={route.legs} />
+        <p className="text-muted-foreground">
+          Leave {clock(route.start)} · {route.minutes} min
+        </p>
+      </div>
+    );
   return (
     <p className="text-muted-foreground text-sm">
       Route could not be computed. Plan the trip:{" "}
@@ -82,8 +85,8 @@ export function TransitChoice({
   if (transit.length === 0 && !canChoose) return null;
 
   return (
-    <section aria-label="Public transit" className="space-y-4">
-      <h3 className="text-sm font-medium">Public transit</h3>
+    <section aria-label="Public transit and Uber" className="space-y-4">
+      <h3 className="text-sm font-medium">Public transit and Uber</h3>
       {transit.length > 0 ? (
         <div className="space-y-4">
           {TRIPS.map((trip) => {
@@ -94,7 +97,7 @@ export function TransitChoice({
                   {trip.title}
                 </p>
                 <ul
-                  aria-label={`Taking public transit, ${trip.short}`}
+                  aria-label={`Taking public transit or an Uber, ${trip.short}`}
                   className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2"
                 >
                   {rows.map((row) => (
@@ -122,7 +125,7 @@ export function TransitChoice({
           })}
         </div>
       ) : (
-        <p className="text-muted-foreground">Nobody is taking public transit.</p>
+        <p className="text-muted-foreground">Nobody is taking public transit or an Uber.</p>
       )}
       {canChoose
         ? TRIPS.map((trip) => (
@@ -163,12 +166,14 @@ function TransitForm({
   const [stopId, setStopId] = useState(stops.at(-1)?.id ?? "");
   const [start, setStart] = useState(mine?.startAddress ?? home);
   const [destination, setDestination] = useState(mine?.destAddress ?? home);
+  const [how, setHow] = useState<TransitMode>(mine?.mode ?? "TRANSIT");
   const needsDestination = trip.direction === "DROPOFF";
   const id = `transit-${trip.direction}`;
+  const uber = how === "UBER";
 
   return (
     <form
-      aria-label={`${trip.title} by public transit`}
+      aria-label={`${trip.title} by public transit or Uber`}
       className="space-y-2 rounded-2xl border px-4 py-3 first:mt-2"
       onSubmit={(event) => {
         event.preventDefault();
@@ -178,15 +183,19 @@ function TransitForm({
               start: needsDestination ? undefined : start,
               startStopId: needsDestination ? stopId : undefined,
               destination,
+              mode: how,
             }),
-          mine ? "Transit updated" : "Marked as public transit"
+          mine ? "Trip updated" : uber ? "Marked as an Uber" : "Marked as public transit"
         );
       }}
     >
       <p className="font-medium">
         {trip.title}
         {mine ? (
-          <span className="text-muted-foreground"> · you&apos;re taking public transit</span>
+          <span className="text-muted-foreground">
+            {" "}
+            · you&apos;re taking {mine.mode === "UBER" ? "an Uber" : "public transit"}
+          </span>
         ) : null}
       </p>
       {leaving && !mine ? (
@@ -194,6 +203,15 @@ function TransitForm({
           This takes you off {leaving}&apos;s car for {trip.short}.
         </p>
       ) : null}
+      <SegmentedToggle
+        label={`How you travel, ${trip.short}`}
+        options={[
+          { value: "TRANSIT", label: "Public transit" },
+          { value: "UBER", label: "Uber" },
+        ]}
+        value={how}
+        onChange={setHow}
+      />
       <div className="flex flex-wrap items-end gap-2">
         {needsDestination ? (
           <div className="flex min-w-44 flex-1 flex-col gap-1">
@@ -272,7 +290,7 @@ function TransitForm({
             isPending || (needsDestination ? !stopId || !destination.trim() : !start.trim())
           }
         >
-          {mine ? "Update" : "Take public transit"}
+          {mine ? "Update" : uber ? "Take an Uber" : "Take public transit"}
         </Button>
         {needsDestination && stops.length > 1 ? (
           // On wider screens the address sits on its own row so the two fields stay aligned.
@@ -291,7 +309,7 @@ function TransitForm({
               run(() => clearTransitAction(hangoutId, trip.direction), "Transit choice removed")
             }
           >
-            Not taking transit
+            Remove my choice
           </Button>
         ) : null}
       </div>
