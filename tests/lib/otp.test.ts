@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fixture from "./otp-itinerary.json";
-import { decodePolyline, planTransit } from "@/lib/otp";
+import { decodePolyline, otpQuery, planTransit } from "@/lib/otp";
 
 const from = { lat: 45.5003, lon: -73.5683 };
 const to = { lat: 45.493, lon: -73.629 };
@@ -153,5 +153,58 @@ describe("planTransit", () => {
     await expect(planTransit({ from, to, departAt: new Date() })).resolves.toEqual({
       error: "unreachable",
     });
+  });
+});
+
+describe("otpQuery", () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubEnv("OTP_URL", "http://otp.test/");
+    vi.stubEnv("CF_ACCESS_CLIENT_ID", "");
+    vi.stubEnv("CF_ACCESS_CLIENT_SECRET", "");
+    fetchMock.mockReset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("posts the query and returns its data", async () => {
+    fetchMock.mockResolvedValue(reply(200, { data: { stops: [] } }));
+
+    expect(await otpQuery("{ stops { gtfsId } }", { a: 1 })).toEqual({ data: { stops: [] } });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("http://otp.test/otp/gtfs/v1");
+    expect(JSON.parse(init.body)).toEqual({ query: "{ stops { gtfsId } }", variables: { a: 1 } });
+  });
+
+  it("sends the Cloudflare Access token when both parts are set", async () => {
+    vi.stubEnv("CF_ACCESS_CLIENT_ID", "id");
+    vi.stubEnv("CF_ACCESS_CLIENT_SECRET", "secret");
+    fetchMock.mockResolvedValue(reply(200, { data: {} }));
+
+    await otpQuery("{ stops { gtfsId } }");
+
+    expect(fetchMock.mock.calls[0][1].headers).toMatchObject({
+      "CF-Access-Client-Id": "id",
+      "CF-Access-Client-Secret": "secret",
+    });
+  });
+
+  it("answers an error instead of throwing: off, http error, empty reply, unreachable", async () => {
+    vi.stubEnv("OTP_URL", "");
+    expect(await otpQuery("{ x }")).toEqual({ error: "off" });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    vi.stubEnv("OTP_URL", "http://otp.test");
+    fetchMock.mockResolvedValueOnce(reply(502, {}));
+    expect(await otpQuery("{ x }")).toEqual({ error: "otp 502" });
+    fetchMock.mockResolvedValueOnce(reply(200, { errors: [{ message: "bad" }] }));
+    expect(await otpQuery("{ x }")).toEqual({ error: "no data" });
+    fetchMock.mockRejectedValueOnce(new Error("down"));
+    expect(await otpQuery("{ x }")).toEqual({ error: "unreachable" });
   });
 });

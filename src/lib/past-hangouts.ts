@@ -1,13 +1,22 @@
-import { AttendanceStatus, HangoutStatus, StopType, type Prisma } from "@prisma/client";
+import {
+  AttendanceStatus,
+  HangoutStatus,
+  RideDirection,
+  StopType,
+  type Prisma,
+} from "@prisma/client";
 import { z } from "zod";
 import { backfillNotes, seasonOf } from "@/lib/bucket-list-backfill";
 import { resolveMember, type Member, type Problem } from "@/lib/api-people";
 import { MAX_BUCKET_TITLE, normalizeTitle } from "@/lib/bucket-list-core";
-import { todayKey } from "@/lib/calendar";
+import { todayKey, torontoToUtc } from "@/lib/calendar";
 import { splitCost } from "@/lib/costs";
 import { logHangoutEvent } from "@/lib/hangout-events";
+import { scheduleStops } from "@/lib/itinerary";
 import { hangoutEnd } from "@/lib/lifecycle";
 import { prisma } from "@/lib/prisma";
+import { locateAddress } from "@/lib/tomtom";
+import { buildCommute, loadStops, type CommuteEnds, type LegInput } from "@/lib/transit-resolve";
 
 // Past hangouts written through an API token (spec past-hangouts-api). Everything here is for an
 // event that already happened: no Discord, no reminders, shares written settled.
@@ -26,6 +35,33 @@ const stopSchema = z
     address: text(200).optional(),
     durationMinutes: z.number().int().min(1).max(1440),
     notes: text(500).optional(),
+  })
+  .strict();
+
+const legSchema = z
+  .object({
+    mode: z.enum(["walk", "bus", "metro", "train", "rem"]),
+    line: text(60).optional(),
+    from: text(120).optional(),
+    to: text(120).optional(),
+    minutes: z.number().int().min(1).max(300).optional(),
+  })
+  .strict();
+
+const commuteSchema = z
+  .object({
+    person,
+    /** "there" is getting to the hangout, "back" is getting home from it. */
+    direction: z.enum(["there", "back"]),
+    /** Where they set off (address or place); defaults to their saved home for "there". */
+    from: text(200).optional(),
+    /** Where they ended up; defaults to their saved home for "back". */
+    to: text(200).optional(),
+    /** `YYYY-MM-DDTHH:mm`, Toronto. Default: arriving for the first stop, or leaving when it ended. */
+    leftAt: z.string().regex(SLOT, "Use YYYY-MM-DDTHH:mm").optional(),
+    /** Door to door; otherwise the sum of the legs' times from the transit planner. */
+    minutes: z.number().int().min(1).max(600).optional(),
+    legs: z.array(legSchema).min(1).max(8),
   })
   .strict();
 
@@ -68,6 +104,8 @@ export const pastHangoutSchema = z
       )
       .max(10)
       .default([]),
+    /** Public-transit commutes: the lines and stations taken, matched to the real STM, REM and exo data. */
+    commutes: z.array(commuteSchema).max(80).default([]),
     costs: z
       .array(
         z
@@ -85,6 +123,29 @@ export const pastHangoutSchema = z
   })
   .strict()
   .superRefine((value, ctx) => {
+    value.commutes.forEach((commute, index) => {
+      const rides = commute.legs.filter((leg) => leg.mode !== "walk");
+      rides.forEach((leg) => {
+        const at = commute.legs.indexOf(leg);
+        const need = leg.mode === "rem" ? ["from", "to"] : ["line", "from", "to"];
+        for (const key of need) {
+          if (!leg[key as "line" | "from" | "to"]) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["commutes", index, "legs", at, key],
+              message: `A ${leg.mode} leg needs ${key}`,
+            });
+          }
+        }
+      });
+      if (rides.length === 0 && !(commute.from && commute.to)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["commutes", index],
+          message: "A walk-only commute needs from and to",
+        });
+      }
+    });
     const day = value.startSlot.slice(0, 10);
     const date = new Date(`${day}T00:00:00Z`);
     const valid =
@@ -114,6 +175,31 @@ interface Plan {
   }[];
   cars: { driverId: string; seats: number; startAddress: string | null; riderIds: string[] }[];
   costs: { title: string; amountCents: number; collectorId: string; participantIds: string[] }[];
+  commutes: { userId: string; index: number }[];
+}
+
+/** A commute ready to store: one `hangout_transit` row, and what to tell the caller about it. */
+export interface TransitRow {
+  userId: string;
+  direction: RideDirection;
+  startAddress: string;
+  startLat: number;
+  startLon: number;
+  destAddress: string | null;
+  destLat: number | null;
+  destLon: number | null;
+  route: Prisma.InputJsonValue;
+}
+
+export interface CommuteSummary {
+  person: string;
+  direction: "there" | "back";
+  minutes: number;
+  /** True when some leg is a straight line because the planner could not draw the real path. */
+  approximate: boolean;
+  steps: string[];
+  /** Things left out or guessed, e.g. a start point too far from the first station to be a walk. */
+  warnings: string[];
 }
 
 /** Turns names into member ids and checks the people agree with each other; all problems at once. */
@@ -198,19 +284,39 @@ export function planPeople(input: PastHangoutInput, members: Member[]): Plan | P
     return { title: cost.title, amountCents: cost.amountCents, collectorId, participantIds };
   });
 
+  const seen = new Set<string>();
+  const commutes = input.commutes.flatMap((commute, index) => {
+    const path = `commutes[${index}].person`;
+    const userId = mustAttend(id(commute.person, path), path);
+    if (!userId) return [];
+    const key = `${userId}:${commute.direction}`;
+    if (seen.has(key)) {
+      problems.push({ path, message: `Two ${commute.direction} commutes for the same member` });
+    }
+    seen.add(key);
+    return [{ userId, index }];
+  });
+
   if (problems.length) return problems;
   return {
     attendees,
     guests,
     cars: cars as Plan["cars"],
     costs: costs as Plan["costs"],
+    commutes,
   };
 }
 
 type Tx = Prisma.TransactionClient;
 
 /** Writes everything under a hangout; the caller has already cleared the old rows on a replace. */
-async function writeChildren(tx: Tx, hangoutId: string, input: PastHangoutInput, plan: Plan) {
+async function writeChildren(
+  tx: Tx,
+  hangoutId: string,
+  input: PastHangoutInput,
+  plan: Plan,
+  transit: TransitRow[]
+) {
   await tx.hangoutStop.createMany({
     data: input.stops.map((stop, position) => ({
       hangoutId,
@@ -261,6 +367,12 @@ async function writeChildren(tx: Tx, hangoutId: string, input: PastHangoutInput,
     });
   }
 
+  if (transit.length) {
+    await tx.hangoutTransit.createMany({
+      data: transit.map((row) => ({ hangoutId, ...row })),
+    });
+  }
+
   for (const [position, cost] of plan.costs.entries()) {
     const { each, collector } = splitCost(cost.amountCents, cost.participantIds.length);
     await tx.hangoutCost.create({
@@ -303,8 +415,8 @@ function itemFields(input: PastHangoutInput, withWho: string[]) {
 }
 
 export type CreateResult =
-  | { ok: true; id: string; created: boolean }
-  | { ok: false; status: 422 | 429; error: string; problems?: Problem[] };
+  | { ok: true; id: string; created: boolean; commutes?: CommuteSummary[] }
+  | { ok: false; status: 422 | 429 | 503; error: string; problems?: Problem[] };
 
 export interface Caller {
   tokenId: string;
@@ -312,9 +424,155 @@ export interface Caller {
   userId: string;
 }
 
-async function load(input: PastHangoutInput) {
-  const members = await prisma.user.findMany({
-    select: { id: true, name: true, email: true, discordId: true },
+interface Home {
+  id: string;
+  name: string | null;
+  email: string;
+  discordId: string | null;
+  homeAddress: string | null;
+  homeLat: number | null;
+  homeLon: number | null;
+}
+
+const clockMinutes = (slot: string) => +slot.slice(11, 13) * 60 + +slot.slice(14, 16);
+
+/** A typed place as a point, or null when it cannot be put on the map (then the commute starts or ends at a station). */
+async function place(text: string | undefined) {
+  if (!text) return null;
+  const found = await locateAddress(text);
+  return found && !("error" in found) && found.lat !== null && found.lon !== null
+    ? { name: found.address, lat: found.lat, lon: found.lon }
+    : null;
+}
+
+const homeOf = (member: Home | undefined) =>
+  member?.homeAddress && member.homeLat !== null && member.homeLon !== null
+    ? { name: member.homeAddress, lat: member.homeLat, lon: member.homeLon }
+    : null;
+
+/**
+ * Matches every commute's stations and lines to the real transit data, adds the walks, and times
+ * the trip against the hangout (arriving for the first stop, or leaving when the last one ended).
+ */
+async function resolveCommutes(
+  input: PastHangoutInput,
+  plan: Plan,
+  members: Home[],
+  now: Date
+): Promise<
+  | { rows: TransitRow[]; summaries: CommuteSummary[] }
+  | { problems: Problem[] }
+  | { unavailable: string }
+> {
+  if (plan.commutes.length === 0) return { rows: [], summaries: [] };
+  const stops = await loadStops();
+  if ("error" in stops) {
+    return {
+      unavailable: `The transit planner is not reachable (${stops.error}); try again later, or send the commute as a note on the attendee`,
+    };
+  }
+
+  const day = input.startSlot.slice(0, 10);
+  const timed = input.stops.map((stop) => ({
+    durationMinutes: stop.durationMinutes,
+    arriveBy: null,
+  }));
+  const { times } = scheduleStops(input.startSlot, timed);
+  const firstIndex = Math.max(
+    0,
+    input.stops.findIndex((stop) => stop.type !== StopType.COMMUTE)
+  );
+  const first = times[firstIndex];
+  const arrive = torontoToUtc(day, "at" in first ? first.at : clockMinutes(input.startSlot));
+  const finished = hangoutEnd(input.startSlot, timed);
+  const lastPlace = [...input.stops].reverse().find((stop) => stop.type !== StopType.COMMUTE);
+
+  const problems: Problem[] = [];
+  const rows: TransitRow[] = [];
+  const summaries: CommuteSummary[] = [];
+  const computedAt = now.toISOString();
+
+  for (const { userId, index } of plan.commutes) {
+    const commute = input.commutes[index];
+    const member = members.find((candidate) => candidate.id === userId);
+    const there = commute.direction === "there";
+    const given = commute.leftAt
+      ? torontoToUtc(commute.leftAt.slice(0, 10), clockMinutes(commute.leftAt))
+      : null;
+
+    const ends: CommuteEnds = {
+      origin:
+        (await place(commute.from)) ?? (there ? homeOf(member) : await place(lastPlace?.address)),
+      destination: (await place(commute.to)) ?? (there ? null : homeOf(member)),
+    };
+    const built = await buildCommute(
+      {
+        direction: commute.direction,
+        legs: commute.legs as LegInput[],
+        minutes: commute.minutes,
+        leftAt: given ?? (there ? arrive : finished),
+      },
+      ends,
+      `commutes[${index}]`,
+      stops
+    );
+    if ("problems" in built) {
+      problems.push(...built.problems);
+      continue;
+    }
+
+    // With no stated time, "there" ends as the first stop starts and "back" starts as the last one ends.
+    const startMs = given
+      ? given.getTime()
+      : there
+        ? arrive.getTime() - built.plan.minutes * 60_000
+        : finished.getTime();
+    const route = {
+      ...built.plan,
+      start: new Date(startMs).toISOString(),
+      end: new Date(startMs + built.plan.minutes * 60_000).toISOString(),
+      computedAt,
+    };
+    const firstLeg = built.plan.legs[0];
+    const lastLeg = built.plan.legs[built.plan.legs.length - 1];
+    const startAt = ends.origin ?? firstLeg.from;
+    const lastStop = input.stops[input.stops.length - 1];
+    rows.push({
+      userId,
+      direction: there ? RideDirection.PICKUP : RideDirection.DROPOFF,
+      startAddress:
+        commute.from ??
+        (there ? (member?.homeAddress ?? startAt.name) : (lastPlace?.address ?? lastStop.title)),
+      startLat: startAt.lat,
+      startLon: startAt.lon,
+      destAddress: there ? null : (commute.to ?? member?.homeAddress ?? lastLeg.to.name),
+      destLat: there ? null : (ends.destination ?? lastLeg.to).lat,
+      destLon: there ? null : (ends.destination ?? lastLeg.to).lon,
+      route: route as unknown as Prisma.InputJsonValue,
+    });
+    summaries.push({
+      person: member?.name ?? member?.email ?? userId,
+      direction: commute.direction,
+      minutes: built.plan.minutes,
+      approximate: built.approximate,
+      steps: built.steps,
+      warnings: built.warnings,
+    });
+  }
+  return problems.length ? { problems } : { rows, summaries };
+}
+
+async function load(input: PastHangoutInput, now: Date) {
+  const members: Home[] = await prisma.user.findMany({
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      discordId: true,
+      homeAddress: true,
+      homeLat: true,
+      homeLon: true,
+    },
   });
   const plan = planPeople(input, members);
   if (Array.isArray(plan)) return plan;
@@ -323,15 +581,25 @@ async function load(input: PastHangoutInput) {
     ...plan.attendees.map((attendee) => named.get(attendee.userId) ?? ""),
     ...plan.guests.map((guest) => guest.name),
   ].filter(Boolean);
-  return { plan, withWho };
+  const commutes = await resolveCommutes(input, plan, members, now);
+  return { plan, withWho, commutes };
 }
 
 const invalid = (problems: Problem[]): CreateResult => ({
   ok: false,
   status: 422,
-  error: "Some people could not be matched",
+  error: "Some people or stations could not be matched",
   problems,
 });
+
+type Resolved = Awaited<ReturnType<typeof resolveCommutes>>;
+
+/** The failure to send for a commute that could not be resolved, or null when it is fine. */
+function commuteFailure(commutes: Resolved): CreateResult | null {
+  if ("unavailable" in commutes) return { ok: false, status: 503, error: commutes.unavailable };
+  if ("problems" in commutes) return invalid(commutes.problems);
+  return null;
+}
 
 /** Makes the item and the hangout together. A retried `key` returns the first one instead. */
 export async function createPastHangout(
@@ -356,9 +624,12 @@ export async function createPastHangout(
     return { ok: false, status: 429, error: "Too many hangouts this hour, try again later" };
   }
 
-  const loaded = await load(input);
+  const loaded = await load(input, now);
   if (Array.isArray(loaded)) return invalid(loaded);
+  const failure = commuteFailure(loaded.commutes);
+  if (failure) return failure;
   const { plan } = loaded;
+  const { rows, summaries } = loaded.commutes as Extract<Resolved, { rows: TransitRow[] }>;
 
   const item = itemFields(input, loaded.withWho);
   const id = await prisma.$transaction(async (tx) => {
@@ -379,7 +650,7 @@ export async function createPastHangout(
       },
       select: { id: true },
     });
-    await writeChildren(tx, hangout.id, input, plan);
+    await writeChildren(tx, hangout.id, input, plan, rows);
     return hangout.id;
   });
 
@@ -388,9 +659,14 @@ export async function createPastHangout(
     actorId: caller.userId,
     kind: "import.api",
     summary: `{actor} added this past hangout through API token "${caller.tokenName}"`,
-    after: { people: plan.attendees.length, guests: plan.guests.length, stops: input.stops.length },
+    after: {
+      people: plan.attendees.length,
+      guests: plan.guests.length,
+      stops: input.stops.length,
+      commutes: rows.length,
+    },
   });
-  return { ok: true, id, created: true };
+  return { ok: true, id, created: true, commutes: summaries };
 }
 
 export type ReplaceResult = CreateResult | { ok: false; status: 404; error: string };
@@ -413,9 +689,12 @@ export async function replacePastHangout(
     select: { bucketItemId: true },
   });
   if (!found) return { ok: false, status: 404, error: "Hangout not found" };
-  const loaded = await load(input);
+  const loaded = await load(input, new Date());
   if (Array.isArray(loaded)) return invalid(loaded);
+  const failure = commuteFailure(loaded.commutes);
+  if (failure) return failure;
   const { plan } = loaded;
+  const { rows, summaries } = loaded.commutes as Extract<Resolved, { rows: TransitRow[] }>;
 
   const item = itemFields(input, loaded.withWho);
   await prisma.$transaction(async (tx) => {
@@ -424,6 +703,7 @@ export async function replacePastHangout(
     await tx.hangoutGuest.deleteMany({ where: { hangoutId: id } });
     await tx.hangoutCar.deleteMany({ where: { hangoutId: id } });
     await tx.hangoutCost.deleteMany({ where: { hangoutId: id } });
+    await tx.hangoutTransit.deleteMany({ where: { hangoutId: id } });
     await tx.hangout.update({
       where: { id },
       data: {
@@ -435,7 +715,7 @@ export async function replacePastHangout(
     if (found.bucketItemId) {
       await tx.bucketItem.update({ where: { id: found.bucketItemId }, data: item });
     }
-    await writeChildren(tx, id, input, plan);
+    await writeChildren(tx, id, input, plan, rows);
   });
 
   await logHangoutEvent({
@@ -443,9 +723,14 @@ export async function replacePastHangout(
     actorId: caller.userId,
     kind: "import.api",
     summary: `{actor} replaced this past hangout through API token "${caller.tokenName}"`,
-    after: { people: plan.attendees.length, guests: plan.guests.length, stops: input.stops.length },
+    after: {
+      people: plan.attendees.length,
+      guests: plan.guests.length,
+      stops: input.stops.length,
+      commutes: rows.length,
+    },
   });
-  return { ok: true, id, created: false };
+  return { ok: true, id, created: false, commutes: summaries };
 }
 
 /** Deletes one of this token's hangouts, and its item when the item has no photos and no other hangout. */
