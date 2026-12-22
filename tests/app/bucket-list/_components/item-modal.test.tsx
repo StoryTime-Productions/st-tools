@@ -11,7 +11,7 @@ vi.mock("@/app/bucket-list/_components/bucket-gallery", () => ({
   BucketGallery: () => <div>gallery</div>,
 }));
 
-import { ItemModal } from "@/app/bucket-list/_components/item-modal";
+import { ItemModal, MissingItemModal } from "@/app/bucket-list/_components/item-modal";
 import type { BucketItemView } from "@/lib/bucket-list-core";
 import type { TimelineEntryView } from "@/lib/hangout-timeline-core";
 
@@ -113,6 +113,30 @@ describe("ItemModal", () => {
   it("says so when nothing has happened and closes back to the list", async () => {
     render(<ItemModal item={item} timeline={[]} />);
     expect(screen.getAllByText(/Nothing has happened yet/).length).toBeGreaterThan(0);
+    await userEvent.keyboard("{Escape}");
+    expect(replace).toHaveBeenCalledWith("/bucket-list", { scroll: false });
+  });
+
+  it("puts focus on the title when it opens", () => {
+    render(<ItemModal item={item} timeline={[]} />);
+    expect(screen.getByRole("heading", { name: "Winter Dinner Catch-Up" })).toHaveFocus();
+    expect(screen.getByRole("dialog", { name: "Winter Dinner Catch-Up" })).toBeVisible();
+  });
+
+  it("is a single column without a timeline when the item has no hangout", () => {
+    render(<ItemModal item={{ ...item, hangoutId: null }} timeline={[]} />);
+    expect(screen.getByText("Winter Dinner Catch-Up")).toBeVisible();
+    expect(screen.queryByText("Timeline")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Nothing has happened yet/)).not.toBeInTheDocument();
+  });
+
+  it("says an item is gone and clears the id from the link", async () => {
+    replace.mockClear();
+    render(<MissingItemModal />);
+    expect(screen.getByText("That item no longer exists")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Back to the list" }));
+    expect(replace).toHaveBeenCalledWith("/bucket-list", { scroll: false });
+    replace.mockClear();
     await userEvent.keyboard("{Escape}");
     expect(replace).toHaveBeenCalledWith("/bucket-list", { scroll: false });
   });

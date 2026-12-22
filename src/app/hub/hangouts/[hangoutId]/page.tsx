@@ -134,8 +134,10 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
     collecting || hasDates ? ["#availability", "Availability"] : null,
     showItinerary ? ["#itinerary", "Itinerary"] : null,
     showCame ? ["#who-came", "Who came"] : null,
-    ["#commute", "Commute"],
-    ["#carpools", "Carpools"],
+    hangout.status === "SCHEDULED" && (showMapAndRides || !ended) ? ["#commute", "Commute"] : null,
+    hangout.status === "SCHEDULED" && (showMapAndRides || !ended)
+      ? ["#carpools", "Carpools"]
+      : null,
     !ended && showCosts ? ["#costs", "Costs"] : null,
   ].filter((jump): jump is string[] => jump !== null);
 

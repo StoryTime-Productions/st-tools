@@ -148,7 +148,7 @@ export function BucketItemDialog({
           <DialogDescription>
             {item
               ? "Only you and admins can change this item."
-              : "Anyone in the group can add one. Link a hangout later to move it to In plan."}
+              : "Anyone in the group can add one. An admin turns it into a hangout."}
           </DialogDescription>
         </DialogHeader>
 

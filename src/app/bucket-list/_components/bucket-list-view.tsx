@@ -1,7 +1,7 @@
 import { ListChecks } from "lucide-react";
 import { BucketItemCard } from "@/app/bucket-list/_components/bucket-item-card";
 import { BucketItemDialog } from "@/app/bucket-list/_components/bucket-item-dialog";
-import { ItemModal } from "@/app/bucket-list/_components/item-modal";
+import { ItemModal, MissingItemModal } from "@/app/bucket-list/_components/item-modal";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   BUCKET_STATUSES,
@@ -44,11 +44,14 @@ export function BucketListView({
   grouped,
   viewer,
   modal = null,
+  missingItem = false,
 }: {
   grouped: Record<BucketStatus, BucketItemView[]>;
   viewer: BucketViewer;
   /** The item named by `?item=` and its timeline; null when no item is open. */
   modal?: { item: BucketItemView; timeline: TimelineEntryView[] } | null;
+  /** `?item=` names no item on the list. */
+  missingItem?: boolean;
 }) {
   const total = BUCKET_STATUSES.reduce((sum, status) => sum + grouped[status].length, 0);
 
@@ -105,6 +108,7 @@ export function BucketListView({
         </div>
       )}
       {modal ? <ItemModal item={modal.item} timeline={modal.timeline} /> : null}
+      {missingItem ? <MissingItemModal /> : null}
     </div>
   );
 }
