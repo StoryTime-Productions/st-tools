@@ -1,9 +1,10 @@
+import { createHash } from "node:crypto";
 import { HangoutStatus } from "@prisma/client";
 import { addDays, todayKey, torontoToUtc } from "@/lib/calendar";
 import { claim, unclaim } from "@/lib/bot-tick";
 import { postToChannel } from "@/lib/discord";
 import { deadlineReminderMessage, photoFolderMessage } from "@/lib/discord-messages";
-import { createEventFolder, driveConfigured, renameFolder } from "@/lib/drive";
+import { createEventFolder, driveConfigured, listFolderPhotos, renameFolder } from "@/lib/drive";
 import { logBotPost, logHangoutEvent } from "@/lib/hangout-events";
 import { hangoutEnd } from "@/lib/lifecycle";
 import { prisma } from "@/lib/prisma";
@@ -243,4 +244,70 @@ export async function remindMissedDeadlines(origin: string, now = new Date()) {
     });
   }
   return posted;
+}
+
+/** How long after an event its folder is still checked for new photos. */
+const PHOTO_WATCH_MS = 60 * DAY_MS;
+
+/**
+ * Adds an "added N photos" entry to the timeline when people drop new photos into a Done event's
+ * folder. The watermark is the last `photos.added` entry, which keeps the folder's file ids; ids
+ * not in it are new. One claim per batch (keyed by the new ids) keeps overlapping ticks from
+ * logging it twice, and it is given back when the entry cannot be written.
+ */
+export async function pollNewPhotos(now = new Date()) {
+  if (!driveConfigured()) return 0;
+  const items = await prisma.bucketItem.findMany({
+    where: {
+      status: "DONE",
+      driveFolderId: { not: null },
+      doneAt: { gte: new Date(now.getTime() - PHOTO_WATCH_MS) },
+      hangouts: { some: { status: HangoutStatus.SCHEDULED, backfilledAt: null } },
+    },
+    select: {
+      driveFolderId: true,
+      hangouts: {
+        where: { status: HangoutStatus.SCHEDULED, backfilledAt: null },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { id: true },
+      },
+    },
+  });
+
+  let logged = 0;
+  for (const item of items) {
+    const hangout = item.hangouts[0];
+    if (!hangout) continue;
+    const listing = await listFolderPhotos(item.driveFolderId!);
+    if (listing.state !== "ok") continue;
+
+    const last = await prisma.hangoutEvent.findFirst({
+      where: { hangoutId: hangout.id, kind: "photos.added" },
+      orderBy: { at: "desc" },
+      select: { after: true },
+    });
+    const seen = new Set((last?.after as { fileIds?: string[] } | null)?.fileIds ?? []);
+    const fresh = listing.photos.map((photo) => photo.id).filter((id) => !seen.has(id));
+    if (fresh.length === 0) continue;
+
+    const key = createHash("sha1").update(fresh.sort().join(",")).digest("hex").slice(0, 16);
+    if (!(await claim(hangout.id, "photos-added", key))) continue;
+    try {
+      await prisma.hangoutEvent.create({
+        data: {
+          hangoutId: hangout.id,
+          actorId: null,
+          kind: "photos.added",
+          summary: `${fresh.length} ${fresh.length === 1 ? "photo was" : "photos were"} added to the folder`,
+          after: { count: fresh.length, fileIds: listing.photos.map((photo) => photo.id) },
+        },
+      });
+      logged++;
+    } catch (error) {
+      console.error("photos.added not logged for", hangout.id, error);
+      await unclaim(hangout.id, "photos-added", key);
+    }
+  }
+  return logged;
 }

@@ -8,10 +8,12 @@ async function load() {
   const remindMissedDeadlines = vi.fn().mockResolvedValue(4);
   const finishDueHangouts = vi.fn().mockResolvedValue(5);
   const announcePhotoFolders = vi.fn().mockResolvedValue(6);
+  const pollNewPhotos = vi.fn().mockResolvedValue(7);
   vi.doMock("@/lib/hangout-done", () => ({
     remindMissedDeadlines,
     finishDueHangouts,
     announcePhotoFolders,
+    pollNewPhotos,
   }));
   vi.doMock("@/lib/hangout-discord", () => ({ siteUrl: async () => "https://tools.test" }));
   const route = await import("@/app/api/bot/tick/route");
@@ -63,6 +65,7 @@ describe("POST /api/bot/tick", () => {
       missedDeadlines: 4,
       finished: 5,
       photoFolders: 6,
+      newPhotos: 7,
     });
     expect(mod.remindMissedDeadlines).toHaveBeenCalledWith("https://tools.test");
     expect(mod.sendNudges).toHaveBeenCalledWith("https://tools.test");

@@ -2,14 +2,19 @@ import { NextResponse } from "next/server";
 import { rejectUnlessBot } from "@/lib/bot-auth";
 import { flushUpdates, sendNudges, sendPaymentReminders } from "@/lib/bot-tick";
 import { siteUrl } from "@/lib/hangout-discord";
-import { announcePhotoFolders, finishDueHangouts, remindMissedDeadlines } from "@/lib/hangout-done";
+import {
+  announcePhotoFolders,
+  finishDueHangouts,
+  pollNewPhotos,
+  remindMissedDeadlines,
+} from "@/lib/hangout-done";
 
 export const dynamic = "force-dynamic";
 
 /**
  * Called by STBot every minute (A4): availability nudges, debounced updates, payment reminders,
  * missed-deadline reminders, ended hangouts to Done with their photo folder, and the midnight
- * photo-folder announcement.
+ * photo-folder announcement, and new photos in Done events' folders.
  */
 export async function POST(request: Request) {
   const denied = rejectUnlessBot(request);
@@ -22,6 +27,7 @@ export async function POST(request: Request) {
   const missedDeadlines = await remindMissedDeadlines(origin);
   const finished = await finishDueHangouts();
   const photoFolders = await announcePhotoFolders();
+  const newPhotos = await pollNewPhotos();
   return NextResponse.json({
     ok: true,
     nudges,
@@ -30,5 +36,6 @@ export async function POST(request: Request) {
     missedDeadlines,
     finished,
     photoFolders,
+    newPhotos,
   });
 }
