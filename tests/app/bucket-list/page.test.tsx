@@ -49,6 +49,7 @@ describe("BucketListPage", () => {
       grouped,
       viewer: { id: "u1", role: "ADMIN" },
       modal: null,
+      missingItem: false,
     });
   });
 
@@ -72,5 +73,7 @@ describe("BucketListPage", () => {
 
     const unknown = await BucketListPage({ searchParams: Promise.resolve({ item: "nope" }) });
     expect(unknown?.props.modal).toBeNull();
+    expect(unknown?.props.missingItem).toBe(true);
+    expect(element?.props.missingItem).toBe(false);
   });
 });

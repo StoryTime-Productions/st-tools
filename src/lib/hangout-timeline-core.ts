@@ -80,12 +80,13 @@ function valueText(key: string, value: unknown) {
 /** A before/after JSON value as readable lines; empty when it holds nothing worth showing. */
 export function detailLines(value: unknown): string[] {
   if (value === null || value === undefined) return [];
-  if (Array.isArray(value)) return value.slice(0, MAX_LINES).map((item) => String(item));
+  if (Array.isArray(value))
+    return value.slice(0, MAX_LINES).map((item) => readableSlots(String(item)));
   if (typeof value !== "object") return [String(value)];
   return Object.entries(value as Record<string, unknown>)
     .filter(([key, item]) => !HIDDEN_KEYS.has(key) && item !== null && item !== undefined)
     .slice(0, MAX_LINES)
-    .map(([key, item]) => `${label(key)}: ${valueText(key, item)}`);
+    .map(([key, item]) => `${label(key)}: ${readableSlots(valueText(key, item))}`);
 }
 
 /** Before and after side by side, or null when neither side has anything to show. */
@@ -101,4 +102,22 @@ export function discordPostOf(after: unknown) {
   return typeof post?.channelId === "string" && typeof post.messageId === "string"
     ? { channelId: post.channelId, messageId: post.messageId }
     : null;
+}
+
+const ISO_SLOT = /(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/g;
+const SLOT_FORMAT = new Intl.DateTimeFormat("en-CA", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+  timeZone: "UTC",
+});
+
+/** Rewrites slot stamps such as 2026-12-12T18:00 (Toronto wall time) as "Sat, Dec 12, 6:00 p.m.". */
+export function readableSlots(text: string) {
+  return text.replace(ISO_SLOT, (_, y, mo, d, h, mi) =>
+    SLOT_FORMAT.format(new Date(Date.UTC(+y, +mo - 1, +d, +h, +mi)))
+  );
 }

@@ -11,7 +11,10 @@ describe("BucketLink", () => {
   it("shows the item with its status and a link to the list, and no controls", () => {
     render(<BucketLink item={{ id: "b1", title: "Camping", status: "IN_PLAN" }} />);
 
-    expect(screen.getByRole("link", { name: "Camping" })).toHaveAttribute("href", "/bucket-list");
+    expect(screen.getByRole("link", { name: "Camping" })).toHaveAttribute(
+      "href",
+      "/bucket-list?item=b1"
+    );
     expect(screen.getByText("In plan")).toBeVisible();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });

@@ -117,6 +117,15 @@ describe("BucketItemCard", () => {
     );
   });
 
+  it("opens the item modal from the title of any card, linked to a hangout or not", () => {
+    render(<BucketItemCard item={item({ id: "b9", title: "Go camping" })} viewer={owner} />);
+
+    expect(screen.getByRole("link", { name: "Go camping" })).toHaveAttribute(
+      "href",
+      "/bucket-list?item=b9"
+    );
+  });
+
   it("names a linked hangout generically when its title is missing", () => {
     render(<BucketItemCard item={item({ hangoutId: "h1" })} viewer={owner} />);
 
