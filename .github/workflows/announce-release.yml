@@ -1,0 +1,55 @@
+name: announce-release
+
+# Posts a published release to the St-tools releases channel on Discord (channel 1192338200899899462)
+# through a channel webhook. The webhook URL lives in the `production` environment as
+# DISCORD_RELEASE_WEBHOOK_URL; until it is set this workflow only logs a notice.
+#
+# Runs after each production deploy (called from deploy.yml), and by hand to re-post a release:
+#   gh workflow run announce-release.yml -f tag=v0.3.1
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag to announce
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to announce, e.g. v0.3.1
+        required: true
+        type: string
+
+jobs:
+  announce:
+    name: Announce on Discord
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+      WEBHOOK_URL: ${{ secrets.DISCORD_RELEASE_WEBHOOK_URL }}
+    steps:
+      - name: Post the release to Discord
+        run: |
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "::notice::DISCORD_RELEASE_WEBHOOK_URL is not set in the production environment; not announcing $TAG."
+            exit 0
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json name,url,body > release.json
+          # Embed descriptions stop at 4096 characters; no pings from names in the notes.
+          jq '{
+            username: "St-tools releases",
+            allowed_mentions: { parse: [] },
+            embeds: [{
+              title: ("St-tools " + .name + " is live"),
+              url: .url,
+              color: 3066993,
+              description: (if (.body | length) > 3800 then (.body[0:3800] + "\n\n…see the full notes on GitHub") else .body end)
+            }]
+          }' release.json > payload.json
+          curl --fail-with-body -sS -H "Content-Type: application/json" -d @payload.json "$WEBHOOK_URL"
+          echo "Announced $TAG."
