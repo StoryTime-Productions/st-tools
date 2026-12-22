@@ -374,7 +374,7 @@ describe("Carpools", () => {
       userId: string,
       name: string,
       needs: { pickup: boolean; dropoff: boolean }
-    ): HangoutAttendeeItem => ({ userId, name, status: "GOING", needsRide: needs });
+    ): HangoutAttendeeItem => ({ userId, name, status: "GOING", commute: null, needsRide: needs });
     const both = { pickup: true, dropoff: true };
     const attendees = [
       attendee("a", "Alice", { pickup: false, dropoff: false }),
