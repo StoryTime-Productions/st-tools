@@ -22,6 +22,10 @@ async function load(driveOn = true) {
       findMany: vi.fn().mockResolvedValue([]),
       findUnique: vi.fn().mockResolvedValue(null),
     },
+    hangoutEvent: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: vi.fn().mockResolvedValue({}),
+    },
     bucketItem: {
       findMany: vi.fn().mockResolvedValue([]),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -32,6 +36,7 @@ async function load(driveOn = true) {
   const postToChannel = vi.fn().mockResolvedValue("m-1");
   const createEventFolder = vi.fn().mockResolvedValue({ id: "f1", link: "x" });
   const renameFolder = vi.fn().mockResolvedValue("renamed");
+  const listFolderPhotos = vi.fn().mockResolvedValue({ state: "ok", photos: [] });
   const logHangoutEvent = vi.fn().mockResolvedValue(undefined);
   const logBotPost = vi.fn().mockResolvedValue(undefined);
   vi.doMock("@/lib/prisma", () => ({ prisma }));
@@ -40,6 +45,7 @@ async function load(driveOn = true) {
   vi.doMock("@/lib/drive", () => ({
     createEventFolder,
     renameFolder,
+    listFolderPhotos,
     driveConfigured: () => driveOn,
   }));
   vi.doMock("@/lib/hangout-events", () => ({ logHangoutEvent, logBotPost }));
@@ -52,6 +58,7 @@ async function load(driveOn = true) {
     postToChannel,
     createEventFolder,
     renameFolder,
+    listFolderPhotos,
     logHangoutEvent,
     logBotPost,
   };
@@ -268,5 +275,72 @@ describe("syncEventFolderName", () => {
     expect(ctx.logHangoutEvent).toHaveBeenCalledOnce();
     ctx.prisma.hangout.findUnique.mockRejectedValue(new Error("db down"));
     expect(await ctx.syncEventFolderName("h1")).toBe("failed");
+  });
+});
+
+describe("pollNewPhotos", () => {
+  const item = { driveFolderId: "f1", hangouts: [{ id: "h1" }] };
+  const photos = (...ids: string[]) => ({
+    state: "ok",
+    photos: ids.map((id) => ({ id, name: id })),
+  });
+
+  it("logs the files that are not in the last entry, and keeps the whole list as the watermark", async () => {
+    const ctx = await load();
+    ctx.prisma.bucketItem.findMany.mockResolvedValue([item]);
+    ctx.listFolderPhotos.mockResolvedValue(photos("a", "b", "c"));
+    ctx.prisma.hangoutEvent.findFirst.mockResolvedValue({ after: { fileIds: ["a"] } });
+
+    expect(await ctx.pollNewPhotos(NOW)).toBe(1);
+    expect(ctx.prisma.hangoutEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        hangoutId: "h1",
+        kind: "photos.added",
+        summary: "2 photos were added to the folder",
+        after: { count: 2, fileIds: ["a", "b", "c"] },
+      }),
+    });
+  });
+
+  it("says 'photo was' for one and counts everything when there is no earlier entry", async () => {
+    const ctx = await load();
+    ctx.prisma.bucketItem.findMany.mockResolvedValue([item]);
+    ctx.listFolderPhotos.mockResolvedValue(photos("a"));
+
+    await ctx.pollNewPhotos(NOW);
+    expect(ctx.prisma.hangoutEvent.create.mock.calls[0][0].data.summary).toBe(
+      "1 photo was added to the folder"
+    );
+  });
+
+  it("does nothing when nothing is new, the folder cannot be read, or Drive is off", async () => {
+    const ctx = await load();
+    ctx.prisma.bucketItem.findMany.mockResolvedValue([item, { ...item, hangouts: [] }]);
+    ctx.prisma.hangoutEvent.findFirst.mockResolvedValue({ after: { fileIds: ["a"] } });
+    ctx.listFolderPhotos.mockResolvedValueOnce(photos("a"));
+    expect(await ctx.pollNewPhotos(NOW)).toBe(0);
+
+    ctx.prisma.bucketItem.findMany.mockResolvedValue([item]);
+    ctx.listFolderPhotos.mockResolvedValue({ state: "error" });
+    expect(await ctx.pollNewPhotos(NOW)).toBe(0);
+    expect(ctx.prisma.hangoutEvent.create).not.toHaveBeenCalled();
+
+    const off = await load(false);
+    expect(await off.pollNewPhotos(NOW)).toBe(0);
+    expect(off.prisma.bucketItem.findMany).not.toHaveBeenCalled();
+  });
+
+  it("skips a batch another tick already claimed, and gives the claim back when logging fails", async () => {
+    const ctx = await load();
+    ctx.prisma.bucketItem.findMany.mockResolvedValue([item]);
+    ctx.listFolderPhotos.mockResolvedValue(photos("a"));
+
+    ctx.claim.mockResolvedValueOnce(false);
+    expect(await ctx.pollNewPhotos(NOW)).toBe(0);
+    expect(ctx.prisma.hangoutEvent.create).not.toHaveBeenCalled();
+
+    ctx.prisma.hangoutEvent.create.mockRejectedValue(new Error("db down"));
+    expect(await ctx.pollNewPhotos(NOW)).toBe(0);
+    expect(ctx.unclaim).toHaveBeenCalledWith("h1", "photos-added", expect.any(String));
   });
 });

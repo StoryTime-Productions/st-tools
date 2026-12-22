@@ -35,6 +35,7 @@ export const HANGOUT_EVENT_KINDS = [
   "lifecycle.done",
   "lifecycle.folder",
   "discord.posted",
+  "photos.added",
   "import.album",
   "import.api",
 ] as const;
