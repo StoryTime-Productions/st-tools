@@ -34,7 +34,11 @@ export async function PUT(request: Request, { params }: Context) {
   revalidatePath("/hub");
   revalidatePath(`/hub/hangouts/${id}`);
   revalidatePath("/bucket-list");
-  return NextResponse.json({ id, url: `${await siteUrl()}/hub/hangouts/${id}` });
+  return NextResponse.json({
+    id,
+    url: `${await siteUrl()}/hub/hangouts/${id}`,
+    commutes: result.commutes,
+  });
 }
 
 export async function DELETE(request: Request, { params }: Context) {

@@ -7,6 +7,8 @@ export interface TransitLeg {
   from: { name: string } & Point;
   to: { name: string } & Point;
   path: [number, number][];
+  /** Set on a past commute when the path is a straight line because OTP could not draw the real one. */
+  approximate?: true;
 }
 
 export interface TransitPlan {
@@ -39,6 +41,43 @@ interface ItineraryDto {
 }
 
 const TIMEOUT_MS = 10_000;
+
+function otpHeaders() {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const { CF_ACCESS_CLIENT_ID: id, CF_ACCESS_CLIENT_SECRET: secret } = process.env;
+  if (id && secret) {
+    headers["CF-Access-Client-Id"] = id;
+    headers["CF-Access-Client-Secret"] = secret;
+  }
+  return headers;
+}
+
+/**
+ * One GraphQL call to the self-hosted OpenTripPlanner. Never throws: `{error}` when OTP is off
+ * (no `OTP_URL`), down, or answers with an error.
+ */
+export async function otpQuery<T>(
+  query: string,
+  variables: Record<string, unknown> = {},
+  timeoutMs = TIMEOUT_MS
+): Promise<{ data: T } | { error: string }> {
+  const url = process.env.OTP_URL;
+  if (!url) return { error: "off" };
+  try {
+    const response = await fetch(`${url.replace(/\/$/, "")}/otp/gtfs/v1`, {
+      method: "POST",
+      headers: otpHeaders(),
+      cache: "no-store",
+      signal: AbortSignal.timeout(timeoutMs),
+      body: JSON.stringify({ query, variables }),
+    });
+    if (!response.ok) return { error: `otp ${response.status}` };
+    const body = (await response.json()) as { data?: T };
+    return body.data ? { data: body.data } : { error: "no data" };
+  } catch {
+    return { error: "unreachable" };
+  }
+}
 
 const QUERY = `query($from: InputCoordinates!, $to: InputCoordinates!, $date: String!, $time: String!, $arriveBy: Boolean!) {
   plan(from: $from, to: $to, date: $date, time: $time, arriveBy: $arriveBy, transportModes: [{mode: WALK}, {mode: TRANSIT}]) {
@@ -107,17 +146,10 @@ export async function planTransit(trip: {
 
   const arriveBy = Boolean(trip.arriveAt);
   const when = torontoParts((trip.arriveAt ?? trip.departAt)!);
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  const { CF_ACCESS_CLIENT_ID: id, CF_ACCESS_CLIENT_SECRET: secret } = process.env;
-  if (id && secret) {
-    headers["CF-Access-Client-Id"] = id;
-    headers["CF-Access-Client-Secret"] = secret;
-  }
-
   try {
     const response = await fetch(`${url.replace(/\/$/, "")}/otp/gtfs/v1`, {
       method: "POST",
-      headers,
+      headers: otpHeaders(),
       cache: "no-store",
       signal: AbortSignal.timeout(TIMEOUT_MS),
       body: JSON.stringify({

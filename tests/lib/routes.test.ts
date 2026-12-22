@@ -585,3 +585,36 @@ describe("recomputeTransit", () => {
     expect(prisma.hangoutTransit.update).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("a past hangout's commute", () => {
+  beforeEach(() => {
+    vi.resetModules();
+  });
+
+  it("is never re-planned: both recomputes leave a backfilled hangout alone", async () => {
+    const { recomputeTransit, recomputeRoutes, prisma, planTransit, routeVia } = await loadModule();
+    prisma.hangout.findUnique.mockResolvedValue(
+      hangout({
+        backfilledAt: new Date("2026-12-21T00:00:00Z"),
+        transit: [
+          {
+            id: "t1",
+            direction: "PICKUP",
+            startLat: START.lat,
+            startLon: START.lon,
+            destLat: null,
+            destLon: null,
+          },
+        ],
+      })
+    );
+
+    await recomputeTransit("h1");
+    await recomputeRoutes("h1");
+
+    expect(planTransit).not.toHaveBeenCalled();
+    expect(routeVia).not.toHaveBeenCalled();
+    expect(prisma.hangoutTransit.update).not.toHaveBeenCalled();
+    expect(prisma.hangoutCar.update).not.toHaveBeenCalled();
+  });
+});

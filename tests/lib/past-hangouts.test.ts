@@ -52,6 +52,7 @@ async function load() {
     hangoutCar: { create: vi.fn().mockResolvedValue({ id: "car1" }), deleteMany: vi.fn() },
     hangoutRider: { createMany: vi.fn() },
     hangoutCost: { create: vi.fn(), deleteMany: vi.fn() },
+    hangoutTransit: { createMany: vi.fn(), deleteMany: vi.fn() },
   };
   const prisma = {
     user: { findMany: vi.fn().mockResolvedValue(members) },
@@ -66,7 +67,20 @@ async function load() {
   const logHangoutEvent = vi.fn().mockResolvedValue(undefined);
   vi.doMock("@/lib/prisma", () => ({ prisma }));
   vi.doMock("@/lib/hangout-events", () => ({ logHangoutEvent }));
-  return { prisma, tx, logHangoutEvent, ...(await import("@/lib/past-hangouts")) };
+  const loadStops = vi.fn().mockResolvedValue([]);
+  const buildCommute = vi.fn();
+  const locateAddress = vi.fn().mockResolvedValue(null);
+  vi.doMock("@/lib/transit-resolve", () => ({ loadStops, buildCommute }));
+  vi.doMock("@/lib/tomtom", () => ({ locateAddress }));
+  return {
+    prisma,
+    tx,
+    logHangoutEvent,
+    loadStops,
+    buildCommute,
+    locateAddress,
+    ...(await import("@/lib/past-hangouts")),
+  };
 }
 
 const parse = (mod: Awaited<ReturnType<typeof load>>, over: Record<string, unknown> = {}) =>
@@ -223,7 +237,7 @@ describe("createPastHangout", () => {
 
     const result = await mod.createPastHangout(caller, parse(mod, { key: "bowl-1" }));
 
-    expect(result).toEqual({ ok: true, id: "h1", created: true });
+    expect(result).toEqual({ ok: true, id: "h1", created: true, commutes: [] });
     expect(mod.tx.bucketItem.create.mock.calls[0][0].data).toMatchObject({
       title: "Bowling night",
       status: "DONE",
@@ -312,7 +326,7 @@ describe("replace, delete and list", () => {
 
     const result = await mod.replacePastHangout(caller, "h1", parse(mod));
 
-    expect(result).toEqual({ ok: true, id: "h1", created: false });
+    expect(result).toEqual({ ok: true, id: "h1", created: false, commutes: [] });
     expect(mod.prisma.hangout.findFirst.mock.calls[0][0].where).toEqual({
       id: "h1",
       apiTokenId: "t1",
@@ -324,6 +338,7 @@ describe("replace, delete and list", () => {
       mod.tx.hangoutGuest,
       mod.tx.hangoutCar,
       mod.tx.hangoutCost,
+      mod.tx.hangoutTransit,
     ]) {
       expect(table.deleteMany).toHaveBeenCalledWith({ where: { hangoutId: "h1" } });
     }
@@ -399,6 +414,242 @@ describe("replace, delete and list", () => {
     expect(mod.prisma.hangout.findMany.mock.calls[0][0].where).toEqual({
       apiTokenId: "t1",
       backfilledAt: { not: null },
+    });
+  });
+});
+
+describe("commutes", () => {
+  beforeEach(() => vi.useFakeTimers());
+
+  const metro = { mode: "metro", line: "Orange", from: "Berri", to: "Plamondon" };
+  const built = (minutes = 40) => ({
+    plan: {
+      start: "x",
+      end: "y",
+      minutes,
+      legs: [
+        {
+          mode: "SUBWAY",
+          line: "2",
+          from: { name: "Station Berri-UQAM", lat: 45.5, lon: -73.56 },
+          to: { name: "Station Plamondon", lat: 45.49, lon: -73.64 },
+          path: [],
+        },
+      ],
+    },
+    approximate: false,
+    steps: ["STM 2: Station Berri-UQAM to Station Plamondon (14 min)"],
+    warnings: [],
+  });
+
+  describe("input", () => {
+    it("needs a line and both stations for a ride, but not a line for the REM", async () => {
+      const mod = await load();
+      const refuse = (legs: unknown[]) =>
+        mod.pastHangoutSchema.safeParse({
+          ...base,
+          commutes: [{ person: "Alex Admin", direction: "there", legs }],
+        });
+
+      expect(refuse([{ mode: "metro", from: "Berri", to: "Plamondon" }]).success).toBe(false);
+      expect(refuse([{ mode: "bus", line: "80", from: "A" }]).success).toBe(false);
+      expect(refuse([{ mode: "rem", from: "A", to: "B" }]).success).toBe(true);
+      expect(refuse([metro]).success).toBe(true);
+    });
+
+    it("a walk-only commute needs from and to; a walk leg beside a ride does not", async () => {
+      const mod = await load();
+      const commute = (extra: object, legs: unknown[]) =>
+        mod.pastHangoutSchema.safeParse({
+          ...base,
+          commutes: [{ person: "Alex Admin", direction: "there", legs, ...extra }],
+        }).success;
+
+      expect(commute({}, [{ mode: "walk" }])).toBe(false);
+      expect(commute({ from: "A", to: "B" }, [{ mode: "walk" }])).toBe(true);
+      expect(commute({}, [{ mode: "walk" }, metro])).toBe(true);
+    });
+
+    it("only an attendee can have a commute, once per direction", async () => {
+      const mod = await load();
+      const commutes = [
+        { person: "Pat Quinn", direction: "there", legs: [metro] },
+        { person: "Alex Admin", direction: "there", legs: [metro] },
+        { person: "Alex Admin", direction: "there", legs: [metro] },
+      ];
+
+      const everyone = [
+        ...members,
+        { id: "u-pat", name: "Pat Quinn", email: "p@x.test", discordId: null },
+      ];
+      const plan = mod.planPeople(parse(mod, { commutes }), everyone) as {
+        path: string;
+        message: string;
+      }[];
+
+      expect(plan.map((problem) => `${problem.path}: ${problem.message}`)).toEqual([
+        "commutes[0].person: This member is not in attendees",
+        "commutes[2].person: Two there commutes for the same member",
+      ]);
+    });
+  });
+
+  describe("storing", () => {
+    it("never asks the planner when there are no commutes", async () => {
+      const mod = await load();
+
+      await mod.createPastHangout(caller, parse(mod));
+
+      expect(mod.loadStops).not.toHaveBeenCalled();
+      expect(mod.tx.hangoutTransit.createMany).not.toHaveBeenCalled();
+    });
+
+    it("ends 'there' as the first real stop begins and starts 'back' as the last one ends", async () => {
+      const mod = await load();
+      mod.buildCommute.mockResolvedValue(built(40));
+
+      const result = await mod.createPastHangout(
+        caller,
+        parse(mod, {
+          commutes: [
+            { person: "Sam Member", direction: "there", legs: [metro] },
+            { person: "Sam Member", direction: "back", legs: [metro] },
+          ],
+        })
+      );
+
+      const rows = mod.tx.hangoutTransit.createMany.mock.calls[0][0].data;
+      // the drive stop takes 19:00-19:30, so the bowling starts 19:30 Toronto (00:30Z)
+      expect(rows[0]).toMatchObject({
+        hangoutId: "h1",
+        userId: "u-member",
+        direction: "PICKUP",
+        startLat: 45.5,
+        startLon: -73.56,
+        destAddress: null,
+      });
+      expect(rows[0].route).toMatchObject({
+        start: "2026-12-12T23:50:00.000Z",
+        end: "2026-12-13T00:30:00.000Z",
+        minutes: 40,
+        computedAt: expect.any(String),
+      });
+      // the last stop ends 19:00 + 30 + 120 = 21:30 Toronto (02:30Z)
+      expect(rows[1]).toMatchObject({ direction: "DROPOFF", destAddress: "Station Plamondon" });
+      expect(rows[1].route).toMatchObject({
+        start: "2026-12-13T02:30:00.000Z",
+        end: "2026-12-13T03:10:00.000Z",
+      });
+      expect(result).toMatchObject({
+        ok: true,
+        commutes: [
+          { person: "Sam Member", direction: "there", minutes: 40, approximate: false },
+          { person: "Sam Member", direction: "back", minutes: 40 },
+        ],
+      });
+    });
+
+    it("uses a stated leave time, and their saved home as the start and end", async () => {
+      const mod = await load();
+      mod.prisma.user.findMany.mockResolvedValue(
+        members.map((member) =>
+          member.id === "u-member"
+            ? { ...member, homeAddress: "12 Rue Test", homeLat: 45.5, homeLon: -73.56 }
+            : member
+        )
+      );
+      mod.buildCommute.mockResolvedValue(built(30));
+
+      await mod.createPastHangout(
+        caller,
+        parse(mod, {
+          commutes: [
+            { person: "Sam Member", direction: "there", leftAt: "2026-12-12T18:10", legs: [metro] },
+            { person: "Sam Member", direction: "back", legs: [metro] },
+          ],
+        })
+      );
+
+      const [there, back] = mod.buildCommute.mock.calls.map((call) => call[1]);
+      expect(there.origin).toEqual({ name: "12 Rue Test", lat: 45.5, lon: -73.56 });
+      expect(back.destination).toEqual({ name: "12 Rue Test", lat: 45.5, lon: -73.56 });
+      expect(mod.buildCommute.mock.calls[0][0].leftAt).toEqual(new Date("2026-12-12T23:10:00Z"));
+      expect(mod.tx.hangoutTransit.createMany.mock.calls[0][0].data[0].route.start).toBe(
+        "2026-12-12T23:10:00.000Z"
+      );
+    });
+
+    it("puts typed addresses on the map when it can, and falls back to the station when it cannot", async () => {
+      const mod = await load();
+      mod.buildCommute.mockResolvedValue(built(30));
+      mod.locateAddress.mockResolvedValueOnce({ address: "5 Elm St", lat: 45.4, lon: -73.5 });
+
+      await mod.createPastHangout(
+        caller,
+        parse(mod, {
+          commutes: [
+            { person: "Sam Member", direction: "there", from: "5 elm", legs: [metro] },
+            { person: "Alex Admin", direction: "there", from: "nowhere", legs: [metro] },
+          ],
+        })
+      );
+
+      const rows = mod.tx.hangoutTransit.createMany.mock.calls[0][0].data;
+      expect(rows[0]).toMatchObject({ startAddress: "5 elm", startLat: 45.4, startLon: -73.5 });
+      expect(rows[1]).toMatchObject({ startAddress: "nowhere", startLat: 45.5, startLon: -73.56 });
+    });
+
+    it("says when the transit planner is down and writes nothing", async () => {
+      const mod = await load();
+      mod.loadStops.mockResolvedValue({ error: "unreachable" });
+
+      const result = await mod.createPastHangout(
+        caller,
+        parse(mod, { commutes: [{ person: "Sam Member", direction: "there", legs: [metro] }] })
+      );
+
+      expect(result).toMatchObject({ ok: false, status: 503 });
+      expect(mod.prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it("returns every station that did not match, as a 422, and writes nothing", async () => {
+      const mod = await load();
+      mod.buildCommute.mockResolvedValue({
+        problems: [
+          {
+            path: "commutes[0].legs[0].to",
+            message: 'No metro station "X"',
+            candidates: ["Station Y"],
+          },
+        ],
+      });
+
+      const result = await mod.createPastHangout(
+        caller,
+        parse(mod, { commutes: [{ person: "Sam Member", direction: "there", legs: [metro] }] })
+      );
+
+      expect(result).toMatchObject({
+        ok: false,
+        status: 422,
+        problems: [{ path: "commutes[0].legs[0].to", candidates: ["Station Y"] }],
+      });
+      expect(mod.prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it("a replace re-resolves them and swaps the stored rows", async () => {
+      const mod = await load();
+      mod.buildCommute.mockResolvedValue(built(25));
+
+      const result = await mod.replacePastHangout(
+        caller,
+        "h1",
+        parse(mod, { commutes: [{ person: "Sam Member", direction: "there", legs: [metro] }] })
+      );
+
+      expect(mod.tx.hangoutTransit.deleteMany).toHaveBeenCalledWith({ where: { hangoutId: "h1" } });
+      expect(mod.tx.hangoutTransit.createMany).toHaveBeenCalledOnce();
+      expect(result).toMatchObject({ ok: true, commutes: [{ minutes: 25 }] });
     });
   });
 });
