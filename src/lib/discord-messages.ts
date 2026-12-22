@@ -311,10 +311,10 @@ export function ideaReplyMessage(input: { title: string; details?: string | null
       title: title(input.title),
       description: input.details ? truncate(input.details, DESCRIPTION_MAX) : undefined,
       color: COLORS.info,
-      fields: [field("Status", "Added to the idea list")],
+      fields: [field("Status", "Added to the bucket list")],
       footer: footer(),
     },
-    row(link("Open ideas", input.url))
+    row(link("Open bucket list", input.url))
   );
 }
 
@@ -326,7 +326,7 @@ export function ideaPostMessage(input: { title: string; proposedBy: string; url:
       fields: [field("Proposed by", name(input.proposedBy), true)],
       footer: footer(),
     },
-    row(link("Open ideas", input.url))
+    row(link("Open bucket list", input.url))
   );
 }
 
