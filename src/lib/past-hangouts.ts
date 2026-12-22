@@ -83,7 +83,6 @@ export const pastHangoutSchema = z
           .object({
             name: text(80),
             plusOneOf: person.optional(),
-            commute: text(300).optional(),
             /** The driver of the car they rode in; that driver must be in `cars`. */
             rodeWith: person.optional(),
           })
@@ -170,7 +169,6 @@ interface Plan {
   attendees: { userId: string; commute: string | null }[];
   guests: {
     name: string;
-    commute: string | null;
     plusOneOfId: string | null;
     rodeWithId: string | null;
   }[];
@@ -262,7 +260,7 @@ export function planPeople(input: PastHangoutInput, members: Member[]): Plan | P
         });
       }
     }
-    return { name: guest.name, commute: guest.commute ?? null, plusOneOfId, rodeWithId };
+    return { name: guest.name, plusOneOfId, rodeWithId };
   });
 
   const costs = input.costs.map((cost, index) => {
@@ -361,7 +359,6 @@ async function writeChildren(
       data: plan.guests.map((guest) => ({
         hangoutId,
         name: guest.name,
-        commute: guest.commute,
         plusOneOfId: guest.plusOneOfId,
         carId: guest.rodeWithId ? (carByDriver.get(guest.rodeWithId) ?? null) : null,
       })),

@@ -10,6 +10,7 @@ import {
 } from "@/app/hub/hangouts/[hangoutId]/_components/availability-setup";
 import { Carpools, RecomputeRoutes } from "@/app/hub/hangouts/[hangoutId]/_components/carpools";
 import { CostDialog, Costs } from "@/app/hub/hangouts/[hangoutId]/_components/costs";
+import { WhoCameList } from "@/app/hub/hangouts/[hangoutId]/_components/who-came";
 import { CommuteMap } from "@/app/hub/hangouts/[hangoutId]/_components/commute-map";
 import { HangoutCover } from "@/app/hub/hangouts/[hangoutId]/_components/hangout-cover";
 import { Itinerary, StopDialog } from "@/app/hub/hangouts/[hangoutId]/_components/itinerary";
@@ -29,6 +30,7 @@ import { getAvailabilityResponses, getHangoutDetail, getMemberOptions } from "@/
 import { formatDeadline, HANGOUT_STATUS_LABEL } from "@/lib/hub-format";
 import { buildCommuteMap, toMapCar, toMapTransit } from "@/lib/commute-map";
 import { scheduleStops, timeText } from "@/lib/itinerary";
+import { whoCame } from "@/lib/who-came";
 import { getStopWeather } from "@/lib/weather";
 
 const isPast = (date: Date) => date.getTime() < Date.now();
@@ -124,10 +126,14 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
     hangout.stops.some((stop) => stop.lat !== null && stop.lon !== null) ||
     hangout.cars.length > 0 ||
     hangout.transit.length > 0;
+  const came = whoCame(hangout);
+  // Shown once the hangout is over, or whenever someone was brought along.
+  const showCame = came.rows.length > 0 && (ended || hangout.guests.length > 0);
   const jumps = [
     ended && showCosts ? ["#costs", "Costs"] : null,
     collecting || hasDates ? ["#availability", "Availability"] : null,
     showItinerary ? ["#itinerary", "Itinerary"] : null,
+    showCame ? ["#who-came", "Who came"] : null,
     ["#commute", "Commute"],
     ["#carpools", "Carpools"],
     !ended && showCosts ? ["#costs", "Costs"] : null,
@@ -371,6 +377,19 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
               />
             </CardContent>
           ) : null}
+        </Card>
+      ) : null}
+
+      {showCame ? (
+        <Card id="who-came" className="border-border/70 bg-background/85 rounded-3xl shadow-none">
+          <CardHeader>
+            <CardTitle role="heading" aria-level={2} className="text-base">
+              Who came
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <WhoCameList data={came} />
+          </CardContent>
         </Card>
       ) : null}
 

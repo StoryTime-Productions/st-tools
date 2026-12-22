@@ -24,7 +24,6 @@ const base = {
     {
       name: "Guest One",
       plusOneOf: "Sam Member",
-      commute: "Rode with Alex",
       rodeWith: "Alex Admin",
     },
   ],
@@ -128,6 +127,15 @@ describe("pastHangoutSchema", () => {
 
 describe("planPeople", () => {
   beforeEach(() => vi.useFakeTimers());
+
+  it("takes no commute note for a guest: they only matter as a passenger", async () => {
+    const mod = await load();
+    const refused = mod.pastHangoutSchema.safeParse({
+      ...base,
+      guests: [{ name: "Guest One", plusOneOf: "Sam Member", commute: "Took the bus" }],
+    });
+    expect(refused.success).toBe(false);
+  });
 
   it("resolves members by name, email or discord id, and keeps guests apart", async () => {
     const mod = await load();
@@ -266,7 +274,6 @@ describe("createPastHangout", () => {
       {
         hangoutId: "h1",
         name: "Guest One",
-        commute: "Rode with Alex",
         plusOneOfId: "u-member",
         carId: "car1",
       },

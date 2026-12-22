@@ -89,9 +89,12 @@ export function RouteStrip({ legs, className }: { legs: LegLike[]; className?: s
       {shown.map((badge, index) => (
         <span key={index} className="inline-flex items-center gap-1.5">
           {index > 0 ? (
-            <span aria-hidden="true" className="text-muted-foreground text-sm">
-              ›
-            </span>
+            <>
+              <span aria-hidden="true" className="text-muted-foreground text-sm">
+                ›
+              </span>
+              <span className="sr-only"> then </span>
+            </>
           ) : null}
           <LineBadge badge={badge} />
         </span>
