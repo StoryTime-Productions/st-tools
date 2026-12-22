@@ -18,6 +18,7 @@ const row = (overrides: Partial<HangoutTransitItem> = {}): HangoutTransitItem =>
   userId: "e",
   name: "Eve",
   direction: "PICKUP",
+  mode: "TRANSIT",
   startAddress: "5 Rue Start",
   startLat: 1,
   startLon: 2,
@@ -65,11 +66,15 @@ describe("TransitChoice", () => {
       { ...me, going: false }
     );
 
-    const there = screen.getByRole("list", { name: "Taking public transit, getting there" });
+    const there = screen.getByRole("list", {
+      name: "Taking public transit or an Uber, getting there",
+    });
     expect(within(there).getByRole("listitem")).toHaveTextContent("Eve");
     expect(within(there).getByRole("listitem")).toHaveTextContent("From 5 Rue Start");
     expect(within(there).getByRole("listitem")).not.toHaveTextContent("To ");
-    const home = screen.getByRole("list", { name: "Taking public transit, getting home" });
+    const home = screen.getByRole("list", {
+      name: "Taking public transit or an Uber, getting home",
+    });
     expect(within(home).getByRole("listitem")).toHaveTextContent("Finn");
     expect(within(home).getByRole("listitem")).toHaveTextContent("From 5 Rue Start");
     expect(within(home).getByRole("listitem")).toHaveTextContent("To 7 Home Rd");
@@ -111,10 +116,13 @@ describe("TransitChoice", () => {
       );
 
       const [eve, gus, finn] = itemText();
-      expect(eve).toContain("Leave 5:20 PM · take STM 2, then STM 80 · 31 min");
+      expect(eve).toContain("Orange line");
+      expect(eve).toContain("Bus 80");
+      expect(eve).toContain("Leave 5:20 PM · 31 min");
       expect(eve).not.toMatch(/5:51/);
-      expect(finn).toContain("Leave 5:20 PM · walk · 31 min");
-      expect(gus).toContain("take rail");
+      expect(finn).toContain("Walk");
+      expect(finn).toContain("Leave 5:20 PM · 31 min");
+      expect(gus).toContain("Train");
       expect(screen.queryByRole("link", { name: "STM" })).not.toBeInTheDocument();
     });
 
@@ -142,12 +150,12 @@ describe("TransitChoice", () => {
 
   it("says nobody is taking transit but still offers the forms to a Going attendee", () => {
     renderChoice([]);
-    expect(screen.getByText("Nobody is taking public transit.")).toBeInTheDocument();
+    expect(screen.getByText("Nobody is taking public transit or an Uber.")).toBeInTheDocument();
     expect(
-      screen.getByRole("form", { name: "Getting there by public transit" })
+      screen.getByRole("form", { name: "Getting there by public transit or Uber" })
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("form", { name: "Getting home by public transit" })
+      screen.getByRole("form", { name: "Getting home by public transit or Uber" })
     ).toBeInTheDocument();
   });
 
@@ -156,10 +164,54 @@ describe("TransitChoice", () => {
     expect(screen.queryByRole("form")).not.toBeInTheDocument();
   });
 
+  it("books an Uber instead when the rider switches the trip to Uber", async () => {
+    renderChoice([]);
+
+    const there = screen.getByRole("form", { name: "Getting there by public transit or Uber" });
+    fireEvent.click(within(there).getByRole("button", { name: "Uber" }));
+    fireEvent.click(within(there).getByRole("button", { name: "Take an Uber" }));
+
+    await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith("Marked as an Uber"));
+    expect(actionMocks.setTransitAction).toHaveBeenCalledWith(
+      "h1",
+      "PICKUP",
+      expect.objectContaining({ mode: "UBER" })
+    );
+  });
+
+  it("shows an Uber badge for a rider who takes one", () => {
+    renderChoice(
+      [
+        row({
+          mode: "UBER",
+          route: {
+            start: "2026-10-04T21:20:00Z",
+            end: "2026-10-04T21:40:00Z",
+            minutes: 20,
+            computedAt: "2026-10-04T12:00:00Z",
+            legs: [
+              {
+                mode: "CAR",
+                agency: "Uber",
+                line: "Uber",
+                from: { name: "A", lat: 1, lon: 2 },
+                to: { name: "B", lat: 3, lon: 4 },
+                path: [],
+              },
+            ],
+          },
+        }),
+      ],
+      { ...me, going: false }
+    );
+    expect(screen.getByText("Uber", { selector: "[aria-hidden]" })).toBeInTheDocument();
+    expect(screen.queryByText("Orange line")).not.toBeInTheDocument();
+  });
+
   it("prefills start from the profile home, and destination too for getting home (R4)", async () => {
     renderChoice([]);
 
-    const there = screen.getByRole("form", { name: "Getting there by public transit" });
+    const there = screen.getByRole("form", { name: "Getting there by public transit or Uber" });
     expect(within(there).getByLabelText("Starting from")).toHaveValue("1 Main St");
     expect(within(there).queryByLabelText("Going to")).not.toBeInTheDocument();
     fireEvent.change(within(there).getByLabelText("Starting from"), {
@@ -172,10 +224,11 @@ describe("TransitChoice", () => {
     expect(actionMocks.setTransitAction).toHaveBeenCalledWith("h1", "PICKUP", {
       start: "5 Rue Start",
       destination: "1 Main St",
+      mode: "TRANSIT",
     });
     expect(routerMocks.refresh).toHaveBeenCalled();
 
-    const home = screen.getByRole("form", { name: "Getting home by public transit" });
+    const home = screen.getByRole("form", { name: "Getting home by public transit or Uber" });
     // Getting home leaves from the last stop unless the rider picks an earlier one.
     expect(within(home).queryByLabelText("Starting from")).not.toBeInTheDocument();
     expect(within(home).getByLabelText("Leaving from")).toHaveDisplayValue(
@@ -189,6 +242,7 @@ describe("TransitChoice", () => {
       expect(actionMocks.setTransitAction).toHaveBeenCalledWith("h1", "DROPOFF", {
         startStopId: "s1",
         destination: "9 Elm St",
+        mode: "TRANSIT",
       })
     );
   });
@@ -196,13 +250,13 @@ describe("TransitChoice", () => {
   it("needs an address before it can be saved", () => {
     renderChoice([], { ...me, homeAddress: null });
 
-    const home = screen.getByRole("form", { name: "Getting home by public transit" });
+    const home = screen.getByRole("form", { name: "Getting home by public transit or Uber" });
     const save = within(home).getByRole("button", { name: "Take public transit" });
     expect(save).toBeDisabled();
     fireEvent.change(within(home).getByLabelText("Going to"), { target: { value: "Home" } });
     expect(save).toBeEnabled();
 
-    const there = screen.getByRole("form", { name: "Getting there by public transit" });
+    const there = screen.getByRole("form", { name: "Getting there by public transit or Uber" });
     expect(within(there).getByRole("button", { name: "Take public transit" })).toBeDisabled();
     fireEvent.change(within(there).getByLabelText("Starting from"), { target: { value: "Bar" } });
     expect(within(there).getByRole("button", { name: "Take public transit" })).toBeEnabled();
@@ -210,13 +264,13 @@ describe("TransitChoice", () => {
 
   it("shows a single stop as text and asks for an address when no stop has one", () => {
     const one = renderChoice([], me, noCars, [STOPS[0]]);
-    const home = screen.getByRole("form", { name: "Getting home by public transit" });
+    const home = screen.getByRole("form", { name: "Getting home by public transit or Uber" });
     expect(within(home).queryByRole("combobox")).not.toBeInTheDocument();
     expect(home).toHaveTextContent("Dinner · 1 Dinner St");
     one.unmount();
 
     renderChoice([], me, noCars, []);
-    const none = screen.getByRole("form", { name: "Getting home by public transit" });
+    const none = screen.getByRole("form", { name: "Getting home by public transit or Uber" });
     expect(none).toHaveTextContent("Add an address to a stop in the itinerary first.");
     expect(within(none).getByRole("button", { name: "Take public transit" })).toBeDisabled();
   });
@@ -226,10 +280,9 @@ describe("TransitChoice", () => {
     renderChoice([]);
 
     fireEvent.click(
-      within(screen.getByRole("form", { name: "Getting there by public transit" })).getByRole(
-        "button",
-        { name: "Take public transit" }
-      )
+      within(
+        screen.getByRole("form", { name: "Getting there by public transit or Uber" })
+      ).getByRole("button", { name: "Take public transit" })
     );
 
     await waitFor(() =>
@@ -252,23 +305,22 @@ describe("TransitChoice", () => {
       DROPOFF: null,
     });
 
-    const there = screen.getByRole("form", { name: "Getting there by public transit" });
+    const there = screen.getByRole("form", { name: "Getting there by public transit or Uber" });
     expect(there).toHaveTextContent("you're taking public transit");
     expect(within(there).getByLabelText("Starting from")).toHaveValue("5 Rue Start");
     // Already on transit, so no warning about leaving the car again.
     expect(screen.queryByText(/takes you off/)).not.toBeInTheDocument();
 
     fireEvent.click(within(there).getByRole("button", { name: "Update" }));
-    await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith("Transit updated"));
+    await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith("Trip updated"));
 
-    fireEvent.click(within(there).getByRole("button", { name: "Not taking transit" }));
+    fireEvent.click(within(there).getByRole("button", { name: "Remove my choice" }));
     await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith("Transit choice removed"));
     expect(actionMocks.clearTransitAction).toHaveBeenCalledWith("h1", "PICKUP");
     expect(
-      within(screen.getByRole("form", { name: "Getting home by public transit" })).queryByRole(
-        "button",
-        { name: "Not taking transit" }
-      )
+      within(
+        screen.getByRole("form", { name: "Getting home by public transit or Uber" })
+      ).queryByRole("button", { name: "Remove my choice" })
     ).not.toBeInTheDocument();
   });
 });

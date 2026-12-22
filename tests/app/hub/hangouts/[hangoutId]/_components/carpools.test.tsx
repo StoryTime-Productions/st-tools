@@ -549,6 +549,7 @@ describe("Carpools", () => {
       userId: "e",
       name: "Eve",
       direction: "DROPOFF" as const,
+      mode: "TRANSIT" as const,
       startAddress: "Bar",
       startLat: 1,
       startLon: 2,
@@ -561,7 +562,9 @@ describe("Carpools", () => {
 
     it("lists everyone's transit choices on the card", () => {
       render(<Carpools hangoutId="h1" cars={[CAR]} transit={[eve]} viewer={viewer("z")} />);
-      const list = screen.getByRole("list", { name: "Taking public transit, getting home" });
+      const list = screen.getByRole("list", {
+        name: "Taking public transit or an Uber, getting home",
+      });
       expect(list).toHaveTextContent("Eve");
       expect(list).toHaveTextContent("From Bar");
       expect(list).toHaveTextContent("To 7 Home Rd");

@@ -1,4 +1,10 @@
-import { AttendanceStatus, PaymentMethod, RideDirection, StopType } from "@prisma/client";
+import {
+  AttendanceStatus,
+  PaymentMethod,
+  RideDirection,
+  StopType,
+  TransitMode,
+} from "@prisma/client";
 import { z } from "zod";
 import {
   addStopAction,
@@ -264,6 +270,7 @@ export const OPS: Record<string, Op> = {
             select: {
               userId: true,
               direction: true,
+              mode: true,
               startAddress: true,
               destAddress: true,
               user: { select: { name: true } },
@@ -484,7 +491,7 @@ export const OPS: Record<string, Op> = {
     ({ hangoutId }, ctx) => ctx.admin(async () => done(await recomputeRoutesAction(hangoutId)))
   ),
   "transit.set": op(
-    "Put a Going member on public transit for PICKUP (start address needed) or DROPOFF (startStopId and destination).",
+    "Put a Going member on public transit, or in an Uber (mode UBER), for PICKUP (start address needed) or DROPOFF (startStopId and destination).",
     o({
       hangoutId,
       person,
@@ -492,6 +499,7 @@ export const OPS: Record<string, Op> = {
       start: z.string().max(300).optional(),
       startStopId: id.nullable().optional(),
       destination: z.string().max(300).nullable().optional(),
+      mode: z.enum(TransitMode).optional(),
     }),
     async ({ hangoutId, person: ref, direction, ...values }, ctx) =>
       ctx.as(await ctx.person(ref), async () =>

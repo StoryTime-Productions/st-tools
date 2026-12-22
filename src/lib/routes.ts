@@ -1,7 +1,13 @@
-import { HangoutStatus, PassengerPointKind, Prisma, RideDirection } from "@prisma/client";
+import {
+  HangoutStatus,
+  PassengerPointKind,
+  Prisma,
+  RideDirection,
+  TransitMode,
+} from "@prisma/client";
 import { addDays, torontoToUtc } from "@/lib/calendar";
 import { scheduleStops } from "@/lib/itinerary";
-import { planTransit, type TransitPlan, type TransitResult } from "@/lib/otp";
+import { planTransit, planUber, type TransitPlan, type TransitResult } from "@/lib/otp";
 import { prisma } from "@/lib/prisma";
 import { routeLegs, routeVia, type Point } from "@/lib/tomtom";
 import { getStopWeather, weatherDelay } from "@/lib/weather";
@@ -89,6 +95,7 @@ export type TransitRoute = (TransitPlan | { error: string }) & { computedAt: str
 type RoutableTransit = {
   id: string;
   direction: RideDirection;
+  mode: TransitMode;
   startLat: number;
   startLon: number;
   destLat: number | null;
@@ -106,11 +113,12 @@ async function routeTransits(
     transits.map(async (row): Promise<TransitResult> => {
       if (!first || !last) return { error: "No stop has an address on the map" };
       const from = { lat: row.startLat, lon: row.startLon };
+      const plan = row.mode === TransitMode.UBER ? planUber : planTransit;
       if (row.direction === RideDirection.PICKUP)
-        return planTransit({ from, to: first.point, arriveAt: instant(first.at) });
+        return plan({ from, to: first.point, arriveAt: instant(first.at) });
       const to = located(row.destLat, row.destLon);
       if (!to) return { error: "No destination on the map" };
-      return planTransit({ from, to, departAt: instant(last.end) });
+      return plan({ from, to, departAt: instant(last.end) });
     })
   );
   const computedAt = new Date().toISOString();
@@ -127,6 +135,7 @@ async function routeTransits(
 const TRANSIT = {
   id: true,
   direction: true,
+  mode: true,
   startLat: true,
   startLon: true,
   destLat: true,

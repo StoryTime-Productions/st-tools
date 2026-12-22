@@ -6,6 +6,7 @@ import type {
   PaymentStatus,
   RideDirection,
   StopType,
+  TransitMode,
 } from "@prisma/client";
 import type { AvailabilityResponse } from "@/lib/availability";
 import { scheduleStops, spanDays } from "@/lib/itinerary";
@@ -61,6 +62,8 @@ export interface HangoutTransitItem {
   userId: string;
   name: string;
   direction: RideDirection;
+  /** Public transit, or an Uber (planned as a drive). */
+  mode: TransitMode;
   startAddress: string;
   startLat: number;
   startLon: number;
@@ -259,6 +262,7 @@ export async function getHangoutDetail(hangoutId: string): Promise<HangoutDetail
       transit: {
         select: {
           direction: true,
+          mode: true,
           startAddress: true,
           startLat: true,
           startLon: true,
