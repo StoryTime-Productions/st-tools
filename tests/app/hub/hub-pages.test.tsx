@@ -37,6 +37,7 @@ const HANGOUT = {
   availabilityDeadline: null as Date | null,
   startSlot: null as string | null,
   attendees: [],
+  guests: [],
   stops: [] as { id: string }[],
   transit: [],
   cars: [] as { id: string }[],
@@ -727,6 +728,35 @@ describe("hub pages", () => {
     render(await HangoutPage(params()));
     expect(screen.getByText("Commute map")).toBeInTheDocument();
     expect(screen.getByTestId("carpools")).toBeInTheDocument();
+  });
+
+  it("shows who came once a hangout has ended, or when someone was brought along", async () => {
+    const { HangoutPage, getCurrentUser, hangouts } = await loadHub();
+    const params = () => ({ params: Promise.resolve({ hangoutId: "h1" }) });
+    getCurrentUser.mockResolvedValue(member);
+    const going = [{ userId: member.id, name: "Maya", status: "GOING", commute: "Walked" }];
+    const scheduled = { ...HANGOUT, status: "SCHEDULED", startSlot: "2026-10-02T19:00" };
+
+    hangouts.getHangoutDetail.mockResolvedValueOnce({
+      ...scheduled,
+      phase: "DONE",
+      attendees: going,
+      guests: [{ id: "g1", name: "Theo", plusOneOfId: member.id, carId: null }],
+    });
+    const done = render(await HangoutPage(params()));
+    expect(screen.getByRole("heading", { level: 2, name: "Who came" })).toBeInTheDocument();
+    expect(screen.getByText("Guest of Maya")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Who came" })).toHaveAttribute("href", "#who-came");
+    done.unmount();
+
+    // Not over yet and nobody brought along: nothing to show.
+    hangouts.getHangoutDetail.mockResolvedValueOnce({
+      ...scheduled,
+      phase: "SCHEDULED",
+      attendees: going,
+    });
+    render(await HangoutPage(params()));
+    expect(screen.queryByText("Who came")).not.toBeInTheDocument();
   });
 
   it("keeps an ended hangout readable, with an unpaid badge until settled", async () => {
