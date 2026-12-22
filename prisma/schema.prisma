@@ -724,9 +724,17 @@ model HangoutPassenger {
   @@map("hangout_passengers")
 }
 
+/// How a member who is not in a hangout car gets there or home.
+enum TransitMode {
+  TRANSIT
+  UBER
+}
+
 model HangoutTransit {
   id           String        @id @default(uuid())
   direction    RideDirection
+  /// Public transit (planned on the STM, REM and exo network) or a ride-hail car (planned as a drive).
+  mode         TransitMode   @default(TRANSIT)
   startAddress String
   startLat     Float
   startLon     Float

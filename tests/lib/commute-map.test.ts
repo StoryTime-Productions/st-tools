@@ -260,6 +260,7 @@ describe("buildCommuteMap", () => {
       const row = {
         userId: "e",
         name: "Eve",
+        mode: "TRANSIT" as const,
         startAddress: "x",
         startLat: 9,
         startLon: 8,
@@ -298,6 +299,7 @@ describe("buildCommuteMap", () => {
         userId: "e",
         name: "Eve",
         direction: "PICKUP" as const,
+        mode: "TRANSIT" as const,
         startAddress: "x",
         startLat: 9,
         startLon: 8,
@@ -358,7 +360,7 @@ describe("buildCommuteMap", () => {
           ],
         },
         {
-          label: "Eve · STM 2",
+          label: "Eve · Orange line",
           walk: false,
           path: [
             [2, 2],
@@ -366,7 +368,7 @@ describe("buildCommuteMap", () => {
           ],
         },
         {
-          label: "Eve · rail",
+          label: "Eve · Train",
           walk: false,
           path: [
             [3, 3],
@@ -386,6 +388,7 @@ describe("buildCommuteMap", () => {
         userId: `u${i}`,
         name: `P${i}`,
         direction: "PICKUP" as const,
+        mode: "TRANSIT" as const,
         startAddress: "x",
         startLat: 1,
         startLon: 1,

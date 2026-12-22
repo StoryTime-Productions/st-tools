@@ -40,7 +40,7 @@ const stopSchema = z
 
 const legSchema = z
   .object({
-    mode: z.enum(["walk", "bus", "metro", "train", "rem"]),
+    mode: z.enum(["walk", "bus", "metro", "train", "rem", "uber"]),
     line: text(60).optional(),
     from: text(120).optional(),
     to: text(120).optional(),
@@ -127,7 +127,8 @@ export const pastHangoutSchema = z
       const rides = commute.legs.filter((leg) => leg.mode !== "walk");
       rides.forEach((leg) => {
         const at = commute.legs.indexOf(leg);
-        const need = leg.mode === "rem" ? ["from", "to"] : ["line", "from", "to"];
+        const need =
+          leg.mode === "uber" ? [] : leg.mode === "rem" ? ["from", "to"] : ["line", "from", "to"];
         for (const key of need) {
           if (!leg[key as "line" | "from" | "to"]) {
             ctx.addIssue({
@@ -514,7 +515,8 @@ async function resolveCommutes(
       },
       ends,
       `commutes[${index}]`,
-      stops
+      stops,
+      place
     );
     if ("problems" in built) {
       problems.push(...built.problems);

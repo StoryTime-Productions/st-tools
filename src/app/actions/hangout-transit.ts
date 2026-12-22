@@ -1,7 +1,7 @@
 "use server";
 
 import { z } from "zod";
-import { RideDirection } from "@prisma/client";
+import { RideDirection, TransitMode } from "@prisma/client";
 import { logHangoutEvent } from "@/lib/hangout-events";
 import { queueUpdate } from "@/lib/hangout-updates";
 import { revalidateHangoutPage } from "@/lib/hangout-live";
@@ -14,6 +14,7 @@ export type TransitActionResult = { error: string } | { success: true };
 
 const uuid = z.string().uuid();
 const direction = z.nativeEnum(RideDirection);
+const mode = z.nativeEnum(TransitMode).default(TransitMode.TRANSIT);
 const address = z.string().trim().min(1, "Add an address").max(300, "Address is too long");
 
 const wording = {
@@ -55,18 +56,27 @@ async function stopPlace(
   return place(stop.address, home);
 }
 
+const how = (value: TransitMode) => (value === TransitMode.UBER ? "an Uber" : "public transit");
+
 /**
- * Marks the caller as taking public transit for one direction (R4). Getting there starts from the
+ * Marks the caller as taking public transit (or an Uber) for one direction (R4). Getting there starts from the
  * address they give; getting home starts at one of the hangout's stops (the last by default) and
  * needs where they end up. Choosing transit takes them off that direction's car lists (AC6).
  */
 export async function setTransitAction(
   hangoutId: string,
   rideDirection: RideDirection,
-  values: { start?: string; startStopId?: string | null; destination?: string | null }
+  values: {
+    start?: string;
+    startStopId?: string | null;
+    destination?: string | null;
+    mode?: TransitMode;
+  }
 ): Promise<TransitActionResult> {
   if (!uuid.safeParse(hangoutId).success) return { error: "Hangout not found" };
   const parsedDirection = direction.safeParse(rideDirection);
+  const parsedMode = mode.safeParse(values.mode);
+  if (!parsedMode.success) return { error: "That isn't a valid way to travel" };
   const start = address.safeParse(values.start ?? "");
   if (!parsedDirection.success) return { error: "That isn't a valid trip" };
   const needsDestination = rideDirection === RideDirection.DROPOFF;
@@ -93,6 +103,7 @@ export async function setTransitAction(
 
   const key = { hangoutId, userId: user.id, direction: rideDirection };
   const data = {
+    mode: parsedMode.data,
     startAddress: from.address,
     startLat: from.lat,
     startLon: from.lon,
@@ -122,15 +133,20 @@ export async function setTransitAction(
     hangoutId,
     actorId: user.id,
     kind: "rides.transit",
-    summary: `{actor} takes public transit (${wording[rideDirection]})`,
-    after: { direction: rideDirection, from: from.address, to: to?.address ?? null },
+    summary: `{actor} takes ${how(parsedMode.data)} (${wording[rideDirection]})`,
+    after: {
+      direction: rideDirection,
+      mode: parsedMode.data,
+      from: from.address,
+      to: to?.address ?? null,
+    },
   });
   if (!existing)
     await queueUpdate(
       hangoutId,
       "Carpools",
       "—",
-      `${personName(user)} takes public transit (${wording[rideDirection]})`
+      `${personName(user)} takes ${how(parsedMode.data)} (${wording[rideDirection]})`
     );
   // Cars only need new times when one lost a stop (which re-plans transit too); otherwise just this plan.
   if (dropped.count > 0) await recomputeRoutes(hangoutId);
@@ -150,23 +166,23 @@ export async function clearTransitAction(
   const going = await goingUser(hangoutId);
   if (!going.user) return { error: going.error };
 
-  const cleared = await prisma.hangoutTransit.deleteMany({
-    where: { hangoutId, userId: going.user.id, direction: rideDirection },
-  });
+  const where = { hangoutId, userId: going.user.id, direction: rideDirection };
+  const was = await prisma.hangoutTransit.findFirst({ where, select: { mode: true } });
+  const cleared = await prisma.hangoutTransit.deleteMany({ where });
   if (cleared.count > 0)
     await logHangoutEvent({
       hangoutId,
       actorId: going.user.id,
       kind: "rides.transit",
-      summary: `{actor} no longer takes public transit (${wording[rideDirection]})`,
-      before: { direction: rideDirection },
+      summary: `{actor} no longer takes ${how(was?.mode ?? TransitMode.TRANSIT)} (${wording[rideDirection]})`,
+      before: { direction: rideDirection, mode: was?.mode },
     });
   if (cleared.count > 0)
     await queueUpdate(
       hangoutId,
       "Carpools",
       "—",
-      `${personName(going.user)} no longer takes public transit (${wording[rideDirection]})`
+      `${personName(going.user)} no longer takes ${how(was?.mode ?? TransitMode.TRANSIT)} (${wording[rideDirection]})`
     );
   revalidateHangoutPage(hangoutId);
   return { success: true };

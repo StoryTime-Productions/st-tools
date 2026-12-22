@@ -38,10 +38,11 @@ const STOPS = [
   stop("brossard", "Station Brossard - Quai 1", 45.4668, -73.4719, "TRAM", [rem]),
 ];
 
-const otp = vi.hoisted(() => ({ otpQuery: vi.fn() }));
+const otp = vi.hoisted(() => ({ otpQuery: vi.fn(), planUber: vi.fn() }));
 vi.mock("@/lib/otp", async () => ({
   ...(await vi.importActual<typeof import("@/lib/otp")>("@/lib/otp")),
   otpQuery: otp.otpQuery,
+  planUber: otp.planUber,
 }));
 
 async function load() {
@@ -537,5 +538,162 @@ describe("buildCommute", () => {
     if ("problems" in given) throw new Error("unexpected");
     expect(given.plan.minutes).toBe(14);
     expect(given.approximate).toBe(true);
+  });
+});
+
+describe("buildCommute with an Uber", () => {
+  const home = { name: "12 Rue Test", lat: 45.5, lon: -73.56 };
+  const venue = { name: "Pins and Co", lat: 45.495, lon: -73.65 };
+  const leftAt = new Date("2026-12-12T23:30:00Z");
+  const drive = {
+    start: "2026-12-12T23:30:00Z",
+    end: "2026-12-12T23:48:00Z",
+    minutes: 18,
+    legs: [
+      {
+        mode: "CAR",
+        agency: "Uber",
+        line: "Uber",
+        from: home,
+        to: venue,
+        path: [
+          [45.5, -73.56],
+          [45.495, -73.65],
+        ] as [number, number][],
+      },
+    ],
+  };
+  const where: Record<string, typeof home> = { "12 Rue Test": home, "Pins and Co": venue };
+  const locate = async (text: string) => where[text] ?? null;
+
+  beforeEach(() => {
+    otp.otpQuery.mockReset();
+    otp.otpQuery.mockResolvedValue(WALK(360, "_p~iF~ps|U_ulLnnqC_mqNvxq`@"));
+    otp.planUber.mockReset();
+    otp.planUber.mockResolvedValue(drive);
+  });
+
+  it("draws an Uber between two places with the drive's path and minutes", async () => {
+    const { buildCommute } = await load();
+
+    const built = await buildCommute(
+      {
+        direction: "there",
+        leftAt,
+        legs: [{ mode: "uber", from: "12 Rue Test", to: "Pins and Co" }],
+      },
+      { origin: null, destination: null },
+      "c",
+      STOPS,
+      locate
+    );
+
+    if ("problems" in built) throw new Error(JSON.stringify(built.problems));
+    expect(otp.planUber).toHaveBeenCalledWith({ from: home, to: venue, departAt: leftAt });
+    expect(built.plan.minutes).toBe(18);
+    expect(built.plan.legs).toHaveLength(1);
+    expect(built.plan.legs[0]).toMatchObject({ mode: "CAR", agency: "Uber", line: "Uber" });
+    expect(built.steps).toEqual(["Uber: 12 Rue Test to Pins and Co (18 min)"]);
+    expect(built.approximate).toBe(false);
+  });
+
+  it("starts where the metro ended and ends at the commute's destination when not told", async () => {
+    const { buildCommute } = await load();
+    otp.otpQuery.mockImplementation(
+      async (
+        _q: string,
+        vars: {
+          modes: { mode: string }[];
+          from: { lat: number; lon: number };
+          to: { lat: number; lon: number };
+        }
+      ) => {
+        if (vars.modes.some((m) => m.mode === "TRANSIT")) {
+          const from = STOPS.find((x) => x.lat === vars.from.lat && x.lon === vars.from.lon);
+          const to = STOPS.find((x) => x.lat === vars.to.lat && x.lon === vars.to.lon);
+          return from && to ? rideItinerary([rideLegOf(orange, from, to, 840)]) : { error: "none" };
+        }
+        return WALK(120, "_p~iF~ps|U_ulLnnqC_mqNvxq`@");
+      }
+    );
+
+    const built = await buildCommute(
+      {
+        direction: "back",
+        leftAt,
+        legs: [
+          { mode: "metro", line: "Orange", from: "Berri-UQAM", to: "Plamondon" },
+          { mode: "uber" },
+        ],
+      },
+      { origin: null, destination: home },
+      "c",
+      STOPS,
+      locate
+    );
+
+    if ("problems" in built) throw new Error(JSON.stringify(built.problems));
+    const uber = otp.planUber.mock.calls[0][0];
+    expect(uber.from).toMatchObject({ name: "Station Plamondon" });
+    expect(uber.to).toBe(home);
+    expect(built.plan.legs.map((leg) => leg.mode)).toEqual(["SUBWAY", "CAR"]);
+  });
+
+  it("asks for minutes when no drive could be planned, and flags the straight line", async () => {
+    const { buildCommute } = await load();
+    otp.planUber.mockResolvedValue({ error: "off" });
+    const legs = [{ mode: "uber" as const, from: "12 Rue Test", to: "Pins and Co" }];
+
+    const asked = await buildCommute(
+      { direction: "there", leftAt, legs },
+      { origin: null, destination: null },
+      "c",
+      STOPS,
+      locate
+    );
+    expect("problems" in asked && asked.problems[0].message).toMatch(/give minutes/);
+
+    const given = await buildCommute(
+      { direction: "there", leftAt, legs: [{ ...legs[0], minutes: 25 }] },
+      { origin: null, destination: null },
+      "c",
+      STOPS,
+      locate
+    );
+    if ("problems" in given) throw new Error("unexpected");
+    expect(given.plan.minutes).toBe(25);
+    expect(given.approximate).toBe(true);
+    expect(given.plan.legs[0]).toMatchObject({ mode: "CAR", agency: "Uber", approximate: true });
+  });
+
+  it("refuses an address it cannot find or an Uber with nowhere to go", async () => {
+    const { buildCommute } = await load();
+
+    const lost = await buildCommute(
+      {
+        direction: "there",
+        leftAt,
+        legs: [{ mode: "uber", from: "Nowhere Rd", to: "Pins and Co" }],
+      },
+      { origin: null, destination: null },
+      "c",
+      STOPS,
+      locate
+    );
+    expect("problems" in lost && lost.problems).toEqual([
+      { path: "c.legs[0].from", message: 'Could not find "Nowhere Rd"' },
+    ]);
+
+    const nowhere = await buildCommute(
+      { direction: "there", leftAt, legs: [{ mode: "uber", from: "12 Rue Test" }] },
+      { origin: null, destination: null },
+      "c",
+      STOPS,
+      locate
+    );
+    expect("problems" in nowhere && nowhere.problems[0]).toMatchObject({
+      path: "c.legs[0].to",
+      message: "An Uber leg needs to here",
+    });
   });
 });

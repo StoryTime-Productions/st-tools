@@ -457,6 +457,18 @@ describe("commutes", () => {
       expect(refuse([metro]).success).toBe(true);
     });
 
+    it("accepts an Uber leg with no line, and even with no places (they default)", async () => {
+      const mod = await load();
+      const accept = (legs: unknown[]) =>
+        mod.pastHangoutSchema.safeParse({
+          ...base,
+          commutes: [{ person: "Alex Admin", direction: "back", legs }],
+        }).success;
+
+      expect(accept([{ mode: "uber", from: "1 Main St", to: "9 Elm St" }])).toBe(true);
+      expect(accept([metro, { mode: "uber" }])).toBe(true);
+    });
+
     it("a walk-only commute needs from and to; a walk leg beside a ride does not", async () => {
       const mod = await load();
       const commute = (extra: object, legs: unknown[]) =>
