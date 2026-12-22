@@ -4,9 +4,15 @@ const HANGOUT_ID = "11111111-1111-4111-8111-111111111111";
 
 async function load() {
   const prisma = {
-    user: { findUnique: vi.fn().mockResolvedValue({ id: "u1" }) },
+    user: {
+      findUnique: vi.fn().mockResolvedValue({ id: "u1" }),
+      findFirst: vi.fn().mockResolvedValue({ id: "u1" }),
+    },
     hangout: { findUnique: vi.fn().mockResolvedValue({ title: "Movie night" }) },
-    hangoutIdea: { create: vi.fn() },
+    bucketItem: {
+      create: vi.fn().mockResolvedValue({ id: "b1" }),
+      update: vi.fn().mockResolvedValue({}),
+    },
   };
   const applyAttendance = vi.fn().mockResolvedValue(null);
   const refreshAnnouncement = vi.fn();
@@ -65,7 +71,7 @@ describe("bot API", () => {
     vi.stubEnv("BOT_API_SECRET", "");
     expect((await mod.attendance.POST(post(CLICK, "Bearer "))).status).toBe(401);
     expect(mod.prisma.user.findUnique).not.toHaveBeenCalled();
-    expect(mod.prisma.hangoutIdea.create).not.toHaveBeenCalled();
+    expect(mod.prisma.bucketItem.create).not.toHaveBeenCalled();
   });
 
   it("rejects malformed bodies with 400", async () => {
@@ -138,16 +144,42 @@ describe("bot API", () => {
 
     const body = await (await mod.ideas.POST(post(IDEA))).json();
 
-    expect(mod.prisma.hangoutIdea.create).toHaveBeenCalledWith({
-      data: { title: "Bowling", details: null, proposerDiscordId: "123", proposerName: "Dana" },
+    expect(mod.prisma.user.findFirst).toHaveBeenCalledWith({
+      where: { discordId: "123" },
+      select: { id: true },
+    });
+    expect(mod.prisma.bucketItem.create).toHaveBeenCalledWith({
+      data: { title: "Bowling", notes: null, suggestedById: "u1" },
+      select: { id: true },
     });
     expect(mod.postToChannel).toHaveBeenCalledTimes(1);
     expect(mod.postToChannel.mock.calls[0][0]).toBe("ideas-1");
-    expect(mod.revalidatePath).toHaveBeenCalledWith("/hub/ideas");
+    expect(mod.revalidatePath).toHaveBeenCalledWith("/bucket-list");
     expect(body.ok).toBe(true);
     expect(body.posted).toBe(true);
     expect(body.channelId).toBe("ideas-1");
     expect(body.message.embeds[0].title).toBe("Bowling");
+  });
+
+  it("keeps a link to the Discord post on the item", async () => {
+    vi.stubEnv("DISCORD_GUILD_ID", "g1");
+    const mod = await load();
+
+    await mod.ideas.POST(post(IDEA));
+
+    expect(mod.prisma.bucketItem.update).toHaveBeenCalledWith({
+      where: { id: "b1" },
+      data: { discordMessageUrl: "https://discord.com/channels/g1/ideas-1/msg-1" },
+    });
+  });
+
+  it("adds the item without a suggester when the Discord account is not linked", async () => {
+    const mod = await load();
+    mod.prisma.user.findFirst.mockResolvedValue(null);
+
+    await mod.ideas.POST(post(IDEA));
+
+    expect(mod.prisma.bucketItem.create.mock.calls[0][0].data.suggestedById).toBeNull();
   });
 
   it("reports posted: false when the channel post fails", async () => {
@@ -158,6 +190,7 @@ describe("bot API", () => {
 
     expect(body.posted).toBe(false);
     expect(body.channelId).toBeNull();
+    expect(mod.prisma.bucketItem.update).not.toHaveBeenCalled();
   });
 
   it("still stores and replies when no ideas channel is configured", async () => {

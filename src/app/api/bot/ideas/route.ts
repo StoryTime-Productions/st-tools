@@ -5,6 +5,7 @@ import { rejectUnlessBot } from "@/lib/bot-auth";
 import { postToChannel } from "@/lib/discord";
 import { ideaPostMessage, ideaReplyMessage } from "@/lib/discord-messages";
 import { siteUrl } from "@/lib/hangout-discord";
+import { discordMessageUrl } from "@/lib/hangout-events";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -22,8 +23,9 @@ const bodySchema = z.object({
 });
 
 /**
- * `/idea` from STBot: stores the idea, posts it to the ideas channel (best effort, once) and
- * returns `{ ok, posted, channelId, message }`: `message` is the ephemeral reply embed, `channelId` is
+ * `/idea` from STBot: adds a To do bucket-list item (suggested by the member whose Discord account
+ * is linked, if any), posts it to the ideas channel (best effort, once), keeps a link to that post
+ * on the item and returns `{ ok, posted, channelId, message }`: `message` is the ephemeral reply embed, `channelId` is
  * where the public post landed so the bot can drop its duplicate private reply.
  */
 export async function POST(request: Request) {
@@ -34,16 +36,28 @@ export async function POST(request: Request) {
   if (!parsed.success) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   const { title, details, discordId, name } = parsed.data;
 
-  await prisma.hangoutIdea.create({
-    data: { title, details, proposerDiscordId: discordId, proposerName: name },
+  const suggester = await prisma.user.findFirst({
+    where: { discordId },
+    select: { id: true },
   });
-  revalidatePath("/hub/ideas");
+  const item = await prisma.bucketItem.create({
+    data: { title, notes: details, suggestedById: suggester?.id ?? null },
+    select: { id: true },
+  });
+  revalidatePath("/bucket-list");
 
-  const url = `${await siteUrl()}/hub/ideas`;
+  const url = `${await siteUrl()}/bucket-list`;
   const channelId = process.env.DISCORD_IDEAS_CHANNEL_ID;
-  const posted = channelId
-    ? (await postToChannel(channelId, ideaPostMessage({ title, proposedBy: name, url }))) !== null
-    : false;
+  const messageId = channelId
+    ? await postToChannel(channelId, ideaPostMessage({ title, proposedBy: name, url }))
+    : null;
+  const posted = messageId !== null;
+  if (posted) {
+    const link = discordMessageUrl({ channelId: channelId!, messageId });
+    if (link) {
+      await prisma.bucketItem.update({ where: { id: item.id }, data: { discordMessageUrl: link } });
+    }
+  }
 
   return NextResponse.json({
     ok: true,
