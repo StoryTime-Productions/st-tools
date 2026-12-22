@@ -30,7 +30,11 @@ export async function POST(request: Request) {
   revalidatePath("/hub");
   revalidatePath("/bucket-list");
   return NextResponse.json(
-    { id: result.id, url: `${await siteUrl()}/hub/hangouts/${result.id}` },
+    {
+      id: result.id,
+      url: `${await siteUrl()}/hub/hangouts/${result.id}`,
+      commutes: result.commutes,
+    },
     { status: result.created ? 201 : 200 }
   );
 }

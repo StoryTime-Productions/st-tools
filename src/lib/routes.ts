@@ -140,6 +140,7 @@ export async function recomputeTransit(hangoutId: string) {
     select: {
       status: true,
       startSlot: true,
+      backfilledAt: true,
       stops: {
         select: { lat: true, lon: true, durationMinutes: true, arriveBy: true },
         orderBy: { position: "asc" },
@@ -148,6 +149,8 @@ export async function recomputeTransit(hangoutId: string) {
     },
   });
   if (hangout?.status !== HangoutStatus.SCHEDULED || !hangout.startSlot) return;
+  // A past hangout keeps the commute it was written with; re-planning would replace it with today's.
+  if (hangout.backfilledAt) return;
   const { instant, first, last } = placeStops(hangout.startSlot, hangout.stops);
   await routeTransits(hangout.transit, first, last, instant);
 }
@@ -160,6 +163,7 @@ export async function recomputeRoutes(hangoutId: string) {
     select: {
       status: true,
       startSlot: true,
+      backfilledAt: true,
       stops: {
         select: { lat: true, lon: true, durationMinutes: true, arriveBy: true },
         orderBy: { position: "asc" },
@@ -190,6 +194,7 @@ export async function recomputeRoutes(hangoutId: string) {
     },
   });
   if (hangout?.status !== HangoutStatus.SCHEDULED || !hangout.startSlot) return;
+  if (hangout.backfilledAt) return;
 
   const { startDay, instant, placed, first, last } = placeStops(hangout.startSlot, hangout.stops);
 
