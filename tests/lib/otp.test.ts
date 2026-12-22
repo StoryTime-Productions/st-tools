@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fixture from "./otp-itinerary.json";
-import { decodePolyline, otpQuery, planTransit } from "@/lib/otp";
+import { decodePolyline, otpQuery, planTransit, planUber } from "@/lib/otp";
 
 const from = { lat: 45.5003, lon: -73.5683 };
 const to = { lat: 45.493, lon: -73.629 };
@@ -153,6 +153,62 @@ describe("planTransit", () => {
     await expect(planTransit({ from, to, departAt: new Date() })).resolves.toEqual({
       error: "unreachable",
     });
+  });
+});
+
+describe("planUber", () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubEnv("OTP_URL", "http://otp.test/");
+    fetchMock.mockReset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  const drive = {
+    data: {
+      plan: {
+        itineraries: [
+          {
+            start: "2026-10-14T12:30:00Z",
+            end: "2026-10-14T12:50:00Z",
+            duration: 1200,
+            legs: [
+              {
+                mode: "CAR",
+                from: { name: "Origin", ...from },
+                to: { name: "Destination", ...to },
+                agency: null,
+                route: null,
+                legGeometry: { points: "_p~iF~ps|U_ulLnnqC" },
+              },
+            ],
+          },
+        ],
+      },
+    },
+  };
+
+  it("plans a car trip and tags the leg as an Uber", async () => {
+    fetchMock.mockResolvedValue(reply(200, drive));
+
+    const plan = await planUber({ from, to, arriveAt: new Date("2026-10-14T13:00:00Z") });
+
+    if ("error" in plan) throw new Error(plan.error);
+    expect(plan.minutes).toBe(20);
+    expect(plan.legs).toHaveLength(1);
+    expect(plan.legs[0]).toMatchObject({ mode: "CAR", agency: "Uber", line: "Uber" });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).query).toContain("{mode: CAR}");
+  });
+
+  it("passes the planner's errors through", async () => {
+    vi.stubEnv("OTP_URL", "");
+    await expect(planUber({ from, to, arriveAt: new Date() })).resolves.toEqual({ error: "off" });
   });
 });
 

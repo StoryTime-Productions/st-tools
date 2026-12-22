@@ -1,4 +1,11 @@
-import { otpQuery, type TransitLeg, type TransitPlan, decodePolyline } from "@/lib/otp";
+import {
+  otpQuery,
+  planUber,
+  UBER,
+  type TransitLeg,
+  type TransitPlan,
+  decodePolyline,
+} from "@/lib/otp";
 import type { Problem } from "@/lib/api-people";
 import type { Point } from "@/lib/tomtom";
 
@@ -7,12 +14,15 @@ import type { Point } from "@/lib/tomtom";
 // leg gets its real path and duration from OTP, and walks between them are added. The result has
 // the same shape as a planned trip, so the hangout card and the map show it unchanged.
 
-export type LegMode = "walk" | "bus" | "metro" | "train" | "rem";
+export type LegMode = "walk" | "bus" | "metro" | "train" | "rem" | "uber";
+/** The modes that run between recognised stops (an Uber runs between two places). */
+type StopMode = Exclude<LegMode, "walk" | "uber">;
 
 export interface LegInput {
   mode: LegMode;
-  /** "Orange", "2", "80", "REM", "Candiac"; needed for bus, metro and train. */
+  /** "Orange", "2", "80", "REM", "Candiac"; needed for bus, metro and train. An Uber has no line. */
   line?: string;
+  /** A station or stop; for an Uber, an address or place (defaults: where the previous leg ended, and the commute's end). */
   from?: string;
   to?: string;
   /** Overrides the time OTP gives for this leg. */
@@ -134,7 +144,7 @@ const distinct = (names: string[]) => [...new Set(names)];
  */
 export function pickStop(
   all: TransitStop[],
-  leg: { mode: Exclude<LegMode, "walk">; line?: string; name: string },
+  leg: { mode: StopMode; line?: string; name: string },
   near: Point | null,
   path: string
 ): TransitStop | Problem {
@@ -249,7 +259,7 @@ const NEAR_STOP_M = 300;
 
 /** The ride between two recognised stops: the path and time of the matching leg of an OTP trip, else a flagged straight line. */
 export async function rideLeg(
-  mode: Exclude<LegMode, "walk">,
+  mode: StopMode,
   line: string | undefined,
   from: TransitStop,
   to: TransitStop
@@ -298,6 +308,30 @@ export async function rideLeg(
   };
 }
 
+/** An Uber between two places: OTP's drive path and time, or a flagged straight line that needs `minutes`. */
+export async function uberLeg(
+  from: { name: string } & Point,
+  to: { name: string } & Point,
+  leftAt: Date
+): Promise<BuiltLeg> {
+  const driven = await planUber({ from, to, departAt: leftAt });
+  if (!("error" in driven) && driven.legs.length > 0) {
+    return {
+      leg: {
+        ...driven.legs[0],
+        ...UBER,
+        from: { name: from.name, lat: from.lat, lon: from.lon },
+        to: { name: to.name, lat: to.lat, lon: to.lon },
+      },
+      minutes: Math.max(1, driven.minutes),
+    };
+  }
+  return {
+    leg: { mode: "CAR", ...UBER, from, to, path: straight(from, to), approximate: true },
+    minutes: 0,
+  };
+}
+
 export interface CommuteInput {
   direction: "there" | "back";
   legs: LegInput[];
@@ -328,39 +362,73 @@ export async function buildCommute(
   input: CommuteInput,
   ends: CommuteEnds,
   path: string,
-  stops: TransitStop[]
+  stops: TransitStop[],
+  /** Turns an address typed for an Uber leg into a point, or null when it cannot be found. */
+  locate: (text: string) => Promise<({ name: string } & Point) | null> = async () => null
 ): Promise<BuiltCommute> {
   const problems: Problem[] = [];
+  type Place = { name: string } & Point;
   const rides: {
     index: number;
     mode: Exclude<LegMode, "walk">;
     line?: string;
-    from: TransitStop;
-    to: TransitStop;
+    from: Place | TransitStop;
+    to: Place | TransitStop;
     minutes?: number;
   }[] = [];
 
-  let near: Point | null = ends.origin;
-  input.legs.forEach((leg, index) => {
-    if (leg.mode === "walk") return;
+  let near: Place | null = ends.origin;
+  const lastRide = input.legs.reduce(
+    (last, leg, index) => (leg.mode === "walk" ? last : index),
+    -1
+  );
+  for (const [index, leg] of input.legs.entries()) {
+    if (leg.mode === "walk") continue;
     const at = `${path}.legs[${index}]`;
+    if (leg.mode === "uber") {
+      const from = leg.from ? await locate(leg.from) : near;
+      const to = leg.to ? await locate(leg.to) : index === lastRide ? ends.destination : null;
+      if (!from) {
+        problems.push({
+          path: `${at}.from`,
+          message: leg.from ? `Could not find "${leg.from}"` : "An Uber leg needs from here",
+        });
+        continue;
+      }
+      if (!to) {
+        problems.push({
+          path: `${at}.to`,
+          message: leg.to ? `Could not find "${leg.to}"` : "An Uber leg needs to here",
+        });
+        continue;
+      }
+      rides.push({ index, mode: "uber", from, to, minutes: leg.minutes });
+      near = to;
+      continue;
+    }
     const from = pickStop(
       stops,
       { mode: leg.mode, line: leg.line, name: leg.from ?? "" },
       near,
       `${at}.from`
     );
-    if (!("id" in from)) return void problems.push(from);
+    if (!("id" in from)) {
+      problems.push(from);
+      continue;
+    }
     const to = pickStop(
       stops,
       { mode: leg.mode, line: leg.line, name: leg.to ?? "" },
       from,
       `${at}.to`
     );
-    if (!("id" in to)) return void problems.push(to);
+    if (!("id" in to)) {
+      problems.push(to);
+      continue;
+    }
     rides.push({ index, mode: leg.mode, line: leg.line, from, to, minutes: leg.minutes });
     near = to;
-  });
+  }
   if (problems.length) return { problems };
 
   const built: BuiltLeg[] = [];
@@ -396,7 +464,10 @@ export async function buildCommute(
   }
   for (const ride of rides) {
     if (cursor) await addWalk(cursor, ride.from);
-    const made = await rideLeg(ride.mode, ride.line, ride.from, ride.to);
+    const made =
+      ride.mode === "uber"
+        ? await uberLeg(ride.from, ride.to, input.leftAt)
+        : await rideLeg(ride.mode, ride.line, ride.from as TransitStop, ride.to as TransitStop);
     const minutes = ride.minutes ?? made.minutes;
     if (minutes === 0 && input.minutes === undefined) {
       problems.push({
@@ -406,7 +477,7 @@ export async function buildCommute(
     }
     built.push({ ...made, minutes });
     steps.push(
-      `${[made.leg.agency && made.leg.agency.includes("transport de Montr") ? "STM" : made.leg.agency, made.leg.line].filter(Boolean).join(" ")}: ${ride.from.name} to ${ride.to.name}${minutes ? ` (${minutes} min)` : ""}`
+      `${[...new Set([made.leg.agency && made.leg.agency.includes("transport de Montr") ? "STM" : made.leg.agency, made.leg.line].filter(Boolean))].join(" ")}: ${ride.from.name} to ${ride.to.name}${minutes ? ` (${minutes} min)` : ""}`
     );
     cursor = { name: ride.to.name, lat: ride.to.lat, lon: ride.to.lon };
   }
