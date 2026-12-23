@@ -3,6 +3,7 @@ import {
   backfillNotes,
   backfillSlot,
   matchPeople,
+  parseAliases,
   parseEventFolder,
   parseDescription,
   seasonOf,
@@ -127,6 +128,60 @@ describe("matchPeople", () => {
     expect(matchPeople(["Denmar", "Nobody", "Sam"], users)).toEqual([
       { name: "Denmar", userId: null, userName: null, ambiguous: false },
       { name: "Nobody", userId: null, userName: null, ambiguous: false },
+      { name: "Sam", userId: null, userName: null, ambiguous: true },
+    ]);
+  });
+});
+
+describe("parseAliases", () => {
+  it("reads Name=email pairs, ignoring case and extra spaces", () => {
+    const aliases = parseAliases(["  Maya Q =Maya@Example.test", "Priya=priya@example.test"]);
+    expect(aliases.get("maya q")).toBe("maya@example.test");
+    expect(aliases.get("priya")).toBe("priya@example.test");
+    expect(parseAliases([]).size).toBe(0);
+  });
+
+  it("refuses a value that is not a name and an email", () => {
+    for (const bad of ["Maya", "=maya@example.test", "Maya=nope", "Maya="]) {
+      expect(() => parseAliases([bad])).toThrow(/Name=member email/);
+    }
+  });
+});
+
+describe("matchPeople with aliases", () => {
+  const users = [
+    { id: "u1", name: "mj_handle", email: "maya@example.test" },
+    { id: "u2", name: null, email: "priya@example.test" },
+    { id: "u3", name: "Sam", email: "sam1@example.test" },
+    { id: "u4", name: "sam", email: "sam2@example.test" },
+  ];
+  const aliases = parseAliases(["Maya=maya@example.test", "Priya=PRIYA@example.test"]);
+
+  it("sends a name to the member whose email it is aliased to, flagged as such", () => {
+    expect(matchPeople(["maya", "Priya"], users, aliases)).toEqual([
+      { name: "maya", userId: "u1", userName: "mj_handle", ambiguous: false, viaAlias: true },
+      {
+        name: "Priya",
+        userId: "u2",
+        userName: "priya@example.test",
+        ambiguous: false,
+        viaAlias: true,
+      },
+    ]);
+  });
+
+  it("lets an alias settle a name two members share, and leaves other names as before", () => {
+    const pick = parseAliases(["Sam=sam2@example.test"]);
+    expect(matchPeople(["Sam"], users, pick)[0]).toMatchObject({ userId: "u4", viaAlias: true });
+    expect(matchPeople(["Sam", "Nobody"], users)).toEqual([
+      { name: "Sam", userId: null, userName: null, ambiguous: true },
+      { name: "Nobody", userId: null, userName: null, ambiguous: false },
+    ]);
+  });
+
+  it("falls back to the plain name match when the aliased email is not a member", () => {
+    const stray = parseAliases(["Sam=ghost@example.test"]);
+    expect(matchPeople(["Sam"], users, stray)).toEqual([
       { name: "Sam", userId: null, userName: null, ambiguous: true },
     ]);
   });

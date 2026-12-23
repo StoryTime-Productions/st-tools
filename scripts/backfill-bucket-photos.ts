@@ -16,11 +16,16 @@
  * exactly that display name (case ignored, never guessed) and as guests otherwise, and a single
  * "Imported from the photo album" entry on its timeline. The dry run prints every name match.
  *
+ * A name matches a member by display name only. For a member whose display name is a handle, give
+ * --alias "Name=their email" (repeatable); a name with an alias always goes to that member, and a
+ * mistyped email stops the run.
+ *
  * Dry run by default: prints the plan and changes nothing. Add --apply to write.
  *
  * Usage (the key stays outside the repo; DATABASE_URL comes from .env, so check which database it is):
  *   DRIVE_SA_KEY_FILE=C:/path/key.json DRIVE_FOLDER_ID=<st-uff folder id> \
- *     pnpm backfill:photos --suggester you@example.com [--people people.json] [--skip "Folder name"] [--apply]
+ *     pnpm backfill:photos --suggester you@example.com [--people people.json] [--skip "Folder name"] \
+ *     [--alias "Name=member@example.com"] [--apply]
  */
 import { createSign } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -29,6 +34,7 @@ import {
   backfillNotes,
   backfillSlot,
   matchPeople,
+  parseAliases,
   parseEventFolder,
   parseDescription,
   seasonOf,
@@ -55,6 +61,8 @@ const flagValues = (flag: string) =>
 const suggesterEmail = flagValues("--suggester")[0];
 const skipped = new Set(flagValues("--skip").map((name) => name.toLowerCase()));
 const peopleFile = flagValues("--people")[0];
+// --alias "Kiara=kiara@example.com": the member whose display name is a handle (repeatable)
+const aliases = parseAliases(flagValues("--alias"));
 const keyFile = process.env.DRIVE_SA_KEY_FILE;
 const rootId = process.env.DRIVE_FOLDER_ID;
 if (!keyFile || !rootId || !suggesterEmail?.includes("@")) {
@@ -176,7 +184,14 @@ async function main() {
   const items = await prisma.bucketItem.findMany({
     select: { id: true, title: true, status: true, driveFolderId: true },
   });
-  const users = await prisma.user.findMany({ select: { id: true, name: true } });
+  const users = await prisma.user.findMany({ select: { id: true, name: true, email: true } });
+  for (const [alias, email] of aliases) {
+    // a mistyped email must stop the run, not quietly turn a member into a guest
+    if (!users.some((user) => user.email.toLowerCase() === email)) {
+      console.error(`--alias "${alias}": no member has the email ${email}.`);
+      process.exit(1);
+    }
+  }
   const claimed = new Set<string>();
 
   console.log(
@@ -225,7 +240,7 @@ async function main() {
     const withWho = people.get(event.title.toLowerCase()) ?? description.people;
     const notes = backfillNotes(event.place, withWho, description.note);
     const when = event.date ? seasonOf(event.date) : { season: null, seasonYear: null };
-    const matches = matchPeople(withWho, users);
+    const matches = matchPeople(withWho, users, aliases);
     const attendeeIds = [
       ...new Set(matches.flatMap((match) => (match.userId ? [match.userId] : []))),
     ];
@@ -238,7 +253,7 @@ async function main() {
       console.log(
         `         ${match.name} -> ${
           match.userId
-            ? `member ${match.userName}`
+            ? `member ${match.userName}${match.viaAlias ? " (by --alias)" : ""}`
             : match.ambiguous
               ? "guest (two members share that name)"
               : "guest (no member by that name)"
