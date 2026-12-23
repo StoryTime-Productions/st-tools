@@ -41,6 +41,8 @@ const view = (id: string, over: Partial<BucketItemView> = {}): BucketItemView =>
   tags: [],
   discordMessageUrl: null,
   stops: [],
+  hangoutCoverUrl: null,
+  hangoutSlot: null,
   ...over,
 });
 

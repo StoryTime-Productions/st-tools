@@ -28,6 +28,7 @@ const itemInclude = {
       id: true,
       title: true,
       description: true,
+      coverImageUrl: true,
       status: true,
       startSlot: true,
       stops: {
@@ -62,6 +63,7 @@ type ItemRow = {
     id: string;
     title: string;
     description: string | null;
+    coverImageUrl: string | null;
     status: HangoutStatus;
     startSlot: string | null;
     stops: { durationMinutes: number; arriveBy: string | null; type: string; title: string }[];
@@ -138,6 +140,8 @@ function toView(row: ItemRow): BucketItemView {
     tags: row.tags.map((tag) => tag.name),
     discordMessageUrl: row.discordMessageUrl,
     stops: stopsOf(hangout),
+    hangoutCoverUrl: hangout?.coverImageUrl ?? null,
+    hangoutSlot: hangout?.startSlot ?? null,
   };
 }
 
