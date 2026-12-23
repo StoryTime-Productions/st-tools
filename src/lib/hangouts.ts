@@ -195,15 +195,6 @@ const STOP_SELECT = {
   costItemId: true,
 } as const;
 
-export interface HangoutIdeaItem {
-  id: string;
-  title: string;
-  details: string | null;
-  createdAt: Date;
-  proposerName: string;
-  proposerAvatarUrl: string | null;
-}
-
 export async function getHangoutSummaries(viewerId: string): Promise<HangoutCardInfo[]> {
   const hangouts = await prisma.hangout.findMany({
     select: {
@@ -439,35 +430,6 @@ export async function getAvailabilityResponses(hangoutId: string): Promise<Avail
     orderBy: { user: { name: "asc" } },
   });
   return rows.map(({ userId, slots, user }) => ({ userId, slots, name: user.name ?? user.email }));
-}
-
-export async function getOpenIdeas(): Promise<HangoutIdeaItem[]> {
-  const ideas = await prisma.hangoutIdea.findMany({
-    where: { hangoutId: null },
-    select: {
-      id: true,
-      title: true,
-      details: true,
-      createdAt: true,
-      proposerName: true,
-      proposerDiscordId: true,
-    },
-    orderBy: { createdAt: "desc" },
-  });
-  const users = await prisma.user.findMany({
-    where: { discordId: { in: ideas.map((idea) => idea.proposerDiscordId) } },
-    select: { discordId: true, name: true, avatarUrl: true },
-  });
-  const byDiscordId = new Map(users.map((user) => [user.discordId, user]));
-
-  return ideas.map(({ proposerDiscordId, ...idea }) => {
-    const user = byDiscordId.get(proposerDiscordId);
-    return {
-      ...idea,
-      proposerName: user?.name ?? idea.proposerName,
-      proposerAvatarUrl: user?.avatarUrl ?? null,
-    };
-  });
 }
 
 export interface CalendarHangout {
