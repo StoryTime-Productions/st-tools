@@ -8,6 +8,7 @@ import { ItemTimeline } from "@/app/bucket-list/_components/item-timeline";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { GoogleDriveIcon } from "@/components/icons/google-drive";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { seasonLabel, statusLabel, type BucketItemView } from "@/lib/bucket-list-core";
@@ -78,30 +79,70 @@ function Stops({ item }: { item: BucketItemView }) {
   );
 }
 
-function Details({ item, gutter }: { item: BucketItemView; gutter: boolean }) {
+const DRIVE_FOLDER = "https://drive.google.com/drive/folders/";
+
+/** Opens the item's shared Drive folder in a new tab: where the photos live and where people upload. */
+function DriveLink({ item, className }: { item: BucketItemView; className?: string }) {
+  if (!item.driveFolderId) return null;
+  return (
+    <Button variant="outline" size="sm" className={cn("gap-2 max-md:h-11", className)} asChild>
+      <a href={DRIVE_FOLDER + item.driveFolderId} target="_blank" rel="noopener noreferrer">
+        <GoogleDriveIcon className="size-4" />
+        Open in Google Drive
+        <ExternalLink aria-hidden="true" className="size-3.5" />
+        <span className="sr-only">(opens in a new tab)</span>
+      </a>
+    </Button>
+  );
+}
+
+/**
+ * `narrow` is the single-column modal: too little room for a long title beside two buttons, so the
+ * buttons sit under it (side by side on desktop, stacked on a phone). In the wide two-column modal
+ * they stay beside the title on desktop and drop under it on a phone.
+ */
+function Details({ item, narrow }: { item: BucketItemView; narrow: boolean }) {
   const season = seasonLabel(item.season, item.seasonYear);
+  const buttonFit = narrow ? "justify-center md:flex-1" : "max-md:justify-center";
   return (
     <div className="space-y-5 p-5">
-      <div className={cn("flex items-start justify-between gap-3", gutter && "md:pr-8")}>
+      <div
+        className={cn(
+          "flex items-start gap-3",
+          narrow ? "flex-col md:pr-8" : "justify-between max-md:flex-col"
+        )}
+      >
         <DialogTitle
           tabIndex={-1}
-          className="min-w-0 flex-1 text-xl leading-snug break-words outline-none"
+          className="min-w-0 flex-1 text-xl leading-snug break-words outline-none max-md:pr-9"
         >
           {item.title}
         </DialogTitle>
-        {item.hangoutId ? (
-          <Button
-            variant="outline"
-            size="sm"
-            className="shrink-0 gap-1.5 max-md:mr-8 max-md:h-11"
-            asChild
+        {item.hangoutId || item.driveFolderId ? (
+          <div
+            className={cn(
+              "flex shrink-0 items-start gap-2",
+              narrow
+                ? "w-full flex-col items-stretch md:flex-row"
+                : "max-md:w-full max-md:flex-col max-md:items-stretch"
+            )}
           >
-            <Link href={`/hub/hangouts/${item.hangoutId}`}>
-              <CalendarDays aria-hidden="true" className="size-3.5" />
-              Open hangout
-              <ExternalLink aria-hidden="true" className="size-3.5" />
-            </Link>
-          </Button>
+            <DriveLink item={item} className={buttonFit} />
+            {item.hangoutId ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className={cn("gap-1.5 max-md:h-11", buttonFit)}
+                asChild
+              >
+                <Link href={`/hub/hangouts/${item.hangoutId}`}>
+                  <CalendarDays aria-hidden="true" className="size-3.5" />
+                  Open hangout
+                  <ExternalLink aria-hidden="true" className="size-3.5" />
+                </Link>
+              </Button>
+            ) : null}
+          </div>
         ) : null}
       </div>
       <DialogDescription asChild>
@@ -220,7 +261,7 @@ export function ItemModal({
       >
         <div className={cn("grid min-h-0", twoColumns && "md:grid-cols-[1fr_380px]")}>
           <ScrollArea className={cn("min-h-0", COLUMN_CAP, COLUMN_CAP_PHONE)}>
-            <Details item={item} gutter={!twoColumns} />
+            <Details item={item} narrow={!twoColumns} />
             {hasHangout ? (
               <div className={cn("border-t p-5", twoColumns && "md:hidden")}>
                 <h3 className="mb-2 text-sm font-semibold">Timeline</h3>

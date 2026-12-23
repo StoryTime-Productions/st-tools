@@ -83,7 +83,6 @@ async function loadHub() {
   vi.doMock("@/lib/hangouts", () => hangouts);
   const bucket = {
     getBucketItemForHangout: vi.fn().mockResolvedValue(null),
-    getPlannableItems: vi.fn().mockResolvedValue([{ id: "b1", title: "Camping" }]),
   };
   vi.doMock("@/lib/bucket-list", () => bucket);
   vi.doMock("@/app/hub/hangouts/[hangoutId]/_components/bucket-link", () => ({
@@ -444,17 +443,18 @@ describe("hub pages", () => {
     expect(screen.getByRole("link", { name: /Undated/ })).not.toHaveTextContent("Due");
   });
 
-  it("passes hangouts to the overview and offers admins every create button", async () => {
+  it("passes hangouts to the overview and offers admins the project create only", async () => {
     const { HubPage, getCurrentUser, hangouts } = await loadHub();
     getCurrentUser.mockResolvedValue(admin);
 
     const { unmount } = render(await HubPage());
-    expect(screen.getByText(/Create the first hangout or project/)).toBeInTheDocument();
+    expect(screen.getByText(/Plan a hangout from a bucket-list item/)).toBeInTheDocument();
     unmount();
 
     hangouts.getHangoutSummaries.mockResolvedValue([HANGOUT]);
     render(await HubPage());
-    expect(screen.getByRole("button", { name: "New hangout" })).toBeInTheDocument();
+    // hangouts are made from a bucket-list item, so the Hub offers no create-hangout button
+    expect(screen.queryByRole("button", { name: /new hangout/i })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "New project" })).toBeInTheDocument();
     expect(screen.getByTestId("overview")).toHaveTextContent("Beach day");
   });

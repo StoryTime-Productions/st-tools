@@ -1,11 +1,11 @@
 import type { HangoutStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
-  disambiguate,
   groupByStatus,
-  seasonLabel,
   noteProse,
   noteWhere,
+  doneDay,
+  seasonOfDay,
   type BucketItemView,
   type BucketPerson,
   type BucketStop,
@@ -103,13 +103,16 @@ function stopsOf(hangout: ItemRow["hangouts"][number] | null): BucketStop[] {
 
 function toView(row: ItemRow): BucketItemView {
   const hangout = row.hangouts[0] ?? null;
+  // a Done item's season and year are not chosen: they follow the day the hangout happened
+  const day = row.status === "DONE" ? doneDay(hangout?.startSlot ?? null, row.doneAt) : null;
+  const auto = day ? seasonOfDay(day) : null;
   return {
     id: row.id,
     title: row.title,
     notes: row.notes,
     status: row.status,
-    season: row.season,
-    seasonYear: row.seasonYear,
+    season: auto?.season ?? row.season,
+    seasonYear: auto?.seasonYear ?? row.seasonYear,
     suggestedById: row.suggestedById,
     suggestedByName: row.suggestedBy?.name ?? null,
     hangoutId: hangout?.id ?? null,
@@ -157,32 +160,6 @@ export async function withPhotoCovers(
 export async function getBucketItem(id: string) {
   const row = await prisma.bucketItem.findUnique({ where: { id }, include: itemInclude });
   return row ? toView(row) : null;
-}
-
-/** To do items an admin can plan a hangout from, for the create dialog. */
-export async function getPlannableItems() {
-  const rows = await prisma.bucketItem.findMany({
-    where: { status: "TODO" },
-    select: {
-      id: true,
-      title: true,
-      notes: true,
-      season: true,
-      seasonYear: true,
-      suggestedBy: { select: { name: true } },
-    },
-    orderBy: [{ title: "asc" }, { createdAt: "asc" }],
-  });
-  return disambiguate(
-    rows.map((row) => ({
-      id: row.id,
-      title: row.title,
-      notes: row.notes,
-      detail: [seasonLabel(row.season, row.seasonYear), `by ${row.suggestedBy?.name ?? "someone"}`]
-        .filter(Boolean)
-        .join(" · "),
-    }))
-  );
 }
 
 /** The item a hangout belongs to, for the hangout page. */

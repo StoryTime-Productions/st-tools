@@ -103,6 +103,30 @@ export function statusLabel(status: BucketStatus) {
   return STATUS_LABELS[status];
 }
 
+/**
+ * The meteorological season of a calendar day (`YYYY-MM-DD`): Mar-May spring, Jun-Aug summer,
+ * Sep-Nov fall, Dec-Feb winter. The year is the calendar year of the day, so December 2026 and
+ * January 2027 are "Winter 2026" and "Winter 2027".
+ */
+export function seasonOfDay(day: string): { season: BucketSeason; seasonYear: number } {
+  const month = Number(day.slice(5, 7));
+  const season: BucketSeason =
+    month >= 3 && month <= 5
+      ? "SPRING"
+      : month >= 6 && month <= 8
+        ? "SUMMER"
+        : month >= 9 && month <= 11
+          ? "FALL"
+          : "WINTER";
+  return { season, seasonYear: Number(day.slice(0, 4)) };
+}
+
+/** The day a Done item happened: its hangout's start day, else the Toronto day it was marked done. */
+export function doneDay(startSlot: string | null, doneAt: Date | null): string | null {
+  if (startSlot) return startSlot.slice(0, 10);
+  return doneAt ? doneAt.toLocaleDateString("en-CA", { timeZone: "America/Toronto" }) : null;
+}
+
 /** "Summer 2027", "Summer" (no year), or null when no season is set. */
 export function seasonLabel(season: BucketSeason | null, year: number | null) {
   if (!season) return null;

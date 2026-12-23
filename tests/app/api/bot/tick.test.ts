@@ -9,11 +9,15 @@ async function load() {
   const finishDueHangouts = vi.fn().mockResolvedValue(5);
   const announcePhotoFolders = vi.fn().mockResolvedValue(6);
   const pollNewPhotos = vi.fn().mockResolvedValue(7);
+  const ensureEventFolders = vi.fn().mockResolvedValue(8);
+  const syncDoneSeasons = vi.fn().mockResolvedValue(9);
   vi.doMock("@/lib/hangout-done", () => ({
     remindMissedDeadlines,
     finishDueHangouts,
     announcePhotoFolders,
     pollNewPhotos,
+    ensureEventFolders,
+    syncDoneSeasons,
   }));
   vi.doMock("@/lib/hangout-discord", () => ({ siteUrl: async () => "https://tools.test" }));
   const route = await import("@/app/api/bot/tick/route");
@@ -25,6 +29,8 @@ async function load() {
     remindMissedDeadlines,
     finishDueHangouts,
     announcePhotoFolders,
+    ensureEventFolders,
+    syncDoneSeasons,
   };
 }
 
@@ -64,9 +70,14 @@ describe("POST /api/bot/tick", () => {
       reminders: 3,
       missedDeadlines: 4,
       finished: 5,
+      folders: 8,
+      seasons: 9,
       photoFolders: 6,
       newPhotos: 7,
     });
+    // every Done event gets a folder and a date-based season without anyone setting them
+    expect(mod.ensureEventFolders).toHaveBeenCalled();
+    expect(mod.syncDoneSeasons).toHaveBeenCalled();
     expect(mod.remindMissedDeadlines).toHaveBeenCalledWith("https://tools.test");
     expect(mod.sendNudges).toHaveBeenCalledWith("https://tools.test");
     expect(mod.flushUpdates).toHaveBeenCalledWith("https://tools.test");
