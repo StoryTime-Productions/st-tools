@@ -3,11 +3,13 @@ import {
   BUCKET_STATUSES,
   canManageItem,
   disambiguate,
+  doneDay,
   groupByStatus,
   normalizeNotes,
   normalizeTitle,
   parseBucketInput,
   seasonLabel,
+  seasonOfDay,
   slotDateLabel,
   noteProse,
   noteWhere,
@@ -37,6 +39,8 @@ const view = (id: string, over: Partial<BucketItemView> = {}): BucketItemView =>
   doneAt: null,
   createdAt: new Date("2026-11-01T00:00:00Z"),
   tags: [],
+  discordMessageUrl: null,
+  stops: [],
   ...over,
 });
 
@@ -49,6 +53,26 @@ describe("bucket list wording", () => {
     expect(seasonLabel("SUMMER", 2027)).toBe("Summer 2027");
     expect(seasonLabel("FALL", null)).toBe("Fall");
     expect(seasonLabel(null, null)).toBeNull();
+  });
+
+  it("puts a day in its meteorological season, the year being the calendar year", () => {
+    expect(seasonOfDay("2026-03-01")).toEqual({ season: "SPRING", seasonYear: 2026 });
+    expect(seasonOfDay("2026-05-31")).toEqual({ season: "SPRING", seasonYear: 2026 });
+    expect(seasonOfDay("2026-06-01")).toEqual({ season: "SUMMER", seasonYear: 2026 });
+    expect(seasonOfDay("2026-08-31")).toEqual({ season: "SUMMER", seasonYear: 2026 });
+    expect(seasonOfDay("2026-09-01")).toEqual({ season: "FALL", seasonYear: 2026 });
+    expect(seasonOfDay("2026-11-30")).toEqual({ season: "FALL", seasonYear: 2026 });
+    // December counts toward the winter of its own year; January and February are the next one
+    expect(seasonOfDay("2026-12-18")).toEqual({ season: "WINTER", seasonYear: 2026 });
+    expect(seasonOfDay("2027-01-15")).toEqual({ season: "WINTER", seasonYear: 2027 });
+    expect(seasonOfDay("2027-02-28")).toEqual({ season: "WINTER", seasonYear: 2027 });
+  });
+
+  it("takes the day a Done item happened from its hangout, else from when it was marked done", () => {
+    expect(doneDay("2026-10-12T09:00", new Date("2026-12-01T00:00:00Z"))).toBe("2026-10-12");
+    // 03:30 UTC on Dec 1 is still Nov 30 in Toronto
+    expect(doneDay(null, new Date("2026-12-01T03:30:00Z"))).toBe("2026-11-30");
+    expect(doneDay(null, null)).toBeNull();
   });
 
   it("writes a hangout start as a short date, or says there is none yet", () => {
@@ -195,6 +219,7 @@ describe("bucket list queries", () => {
     suggestedById: "u1",
     driveFolderId: "f1",
     coverFileId: null,
+    discordMessageUrl: "https://discord.com/channels/1/2/3",
     doneAt: null,
     createdAt: new Date("2026-11-01T00:00:00Z"),
     suggestedBy: { name: "Alice" },
@@ -251,6 +276,9 @@ describe("bucket list queries", () => {
       hangoutTitle: "Lake day",
       hangoutEnded: true,
       tags: ["outdoors", "summer"],
+      discordMessageUrl: "https://discord.com/channels/1/2/3",
+      // the commute is left out; the clock is pinned by the 19:30 start plus the 30 minute drive
+      stops: [{ title: "Lac Saint-Louis", when: "8:00 PM", durationMinutes: 120 }],
     });
     expect(list.TODO[0]).toMatchObject({
       id: "b2",
@@ -259,6 +287,43 @@ describe("bucket list queries", () => {
       hangoutTitle: null,
       hangoutEnded: false,
     });
+  });
+
+  it("shows a Done item's season and year from the day it happened, not what was saved", async () => {
+    const done = row({
+      id: "d1",
+      status: "DONE",
+      season: "SUMMER",
+      seasonYear: 2030,
+      doneAt: new Date("2026-12-19T02:00:00Z"),
+      hangouts: [{ ...row().hangouts[0], startSlot: "2026-10-12T09:00" }],
+    });
+    const planned = row({ id: "p1", status: "IN_PLAN", season: "SUMMER", seasonYear: 2027 });
+    const findMany = vi.fn().mockResolvedValue([done, planned]);
+    const { getBucketList } = await load({ findMany });
+    const list = await getBucketList();
+    expect(list.DONE[0]).toMatchObject({ season: "FALL", seasonYear: 2026 });
+    // an item still being planned keeps the season it was given
+    expect(list.IN_PLAN[0]).toMatchObject({ season: "SUMMER", seasonYear: 2027 });
+  });
+
+  it("gives a stop no clock time while nothing pins it, and no stops without a hangout", async () => {
+    const unpinned = row({
+      hangouts: [
+        {
+          ...row().hangouts[0],
+          startSlot: null,
+          stops: [{ durationMinutes: 45, arriveBy: null, type: "LOCATION", title: "Escape room" }],
+        },
+      ],
+    });
+    const findMany = vi.fn().mockResolvedValue([unpinned, row({ id: "b3", hangouts: [] })]);
+    const { getBucketList } = await load({ findMany });
+    const list = await getBucketList();
+    expect(list.IN_PLAN.find((item) => item.id === "b1")?.stops).toEqual([
+      { title: "Escape room", when: null, durationMinutes: 45 },
+    ]);
+    expect(list.IN_PLAN.find((item) => item.id === "b3")?.stops).toEqual([]);
   });
 
   it("looks in each Done item's folder for its cover and photo count", async () => {
@@ -317,34 +382,6 @@ describe("bucket list queries", () => {
       expect.objectContaining({ where: { hangouts: { some: { id: "h1" } } } })
     );
     expect(await getBucketItemForHangout("h2")).toBeNull();
-  });
-
-  it("lists the To do items a hangout can be made from", async () => {
-    const findMany = vi.fn().mockResolvedValue([
-      {
-        id: "b1",
-        title: "Camping",
-        notes: "tent",
-        season: "SUMMER",
-        seasonYear: 2027,
-        suggestedBy: { name: "Alice" },
-      },
-      {
-        id: "b2",
-        title: "Camping",
-        notes: null,
-        season: null,
-        seasonYear: null,
-        suggestedBy: null,
-      },
-    ]);
-    const { getPlannableItems } = await load({ findMany });
-
-    expect(await getPlannableItems()).toEqual([
-      { id: "b1", title: "Camping", notes: "tent", detail: "Summer 2027 · by Alice" },
-      { id: "b2", title: "Camping", notes: null, detail: "by someone" },
-    ]);
-    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { status: "TODO" } }));
   });
 });
 

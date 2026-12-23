@@ -25,6 +25,8 @@ const item = (over: Partial<BucketItemView> = {}): BucketItemView => ({
   doneAt: new Date("2026-03-08T17:00:00Z"),
   createdAt: new Date("2026-03-01T00:00:00Z"),
   tags: [],
+  discordMessageUrl: null,
+  stops: [],
   ...over,
 });
 

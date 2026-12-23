@@ -11,7 +11,7 @@ vi.mock("@/app/bucket-list/_components/bucket-gallery", () => ({
   BucketGallery: () => <div>gallery</div>,
 }));
 
-import { ItemModal } from "@/app/bucket-list/_components/item-modal";
+import { ItemModal, MissingItemModal } from "@/app/bucket-list/_components/item-modal";
 import type { BucketItemView } from "@/lib/bucket-list-core";
 import type { TimelineEntryView } from "@/lib/hangout-timeline-core";
 
@@ -40,6 +40,8 @@ const item: BucketItemView = {
   doneAt: new Date("2026-12-12T23:00:00Z"),
   createdAt: new Date("2026-12-01T00:00:00Z"),
   tags: [],
+  discordMessageUrl: null,
+  stops: [],
 };
 
 const entry = (over: Partial<TimelineEntryView>): TimelineEntryView => ({
@@ -113,6 +115,118 @@ describe("ItemModal", () => {
   it("says so when nothing has happened and closes back to the list", async () => {
     render(<ItemModal item={item} timeline={[]} />);
     expect(screen.getAllByText(/Nothing has happened yet/).length).toBeGreaterThan(0);
+    await userEvent.keyboard("{Escape}");
+    expect(replace).toHaveBeenCalledWith("/bucket-list", { scroll: false });
+  });
+
+  it("puts focus on the title when it opens", () => {
+    render(<ItemModal item={item} timeline={[]} />);
+    expect(screen.getByRole("heading", { name: "Winter Dinner Catch-Up" })).toHaveFocus();
+    expect(screen.getByRole("dialog", { name: "Winter Dinner Catch-Up" })).toBeVisible();
+  });
+
+  it("is a single column without a timeline when the item has no hangout", () => {
+    render(<ItemModal item={{ ...item, hangoutId: null }} timeline={[]} />);
+    expect(screen.getByText("Winter Dinner Catch-Up")).toBeVisible();
+    expect(screen.queryByText("Timeline")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Nothing has happened yet/)).not.toBeInTheDocument();
+  });
+
+  it("shows who suggested it, its tags and a link to the Discord post", () => {
+    render(
+      <ItemModal
+        item={{
+          ...item,
+          status: "TODO",
+          hangoutId: null,
+          suggestedByName: "Alice",
+          tags: ["food", "summer"],
+          discordMessageUrl: "https://discord.com/channels/1/2/3",
+        }}
+        timeline={[]}
+      />
+    );
+    expect(screen.getByText("Suggested by Alice")).toBeVisible();
+    const tags = screen.getByRole("list", { name: "Tags" });
+    expect(tags).toHaveTextContent("food");
+    expect(tags).toHaveTextContent("summer");
+    const link = screen.getByRole("link", { name: /View the Discord post/ });
+    expect(link).toHaveAttribute("href", "https://discord.com/channels/1/2/3");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
+  });
+
+  it("leaves out the suggester, tags and Discord link when there are none", () => {
+    render(<ItemModal item={item} timeline={[]} />);
+    expect(screen.queryByText(/Suggested by/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Tags" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Discord post/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Stops" })).not.toBeInTheDocument();
+  });
+
+  it("links to the event's Google Drive folder, in a new tab, beside the hangout link", () => {
+    render(<ItemModal item={item} timeline={[]} />);
+    const drive = screen.getByRole("link", { name: /Open in Google Drive/ });
+    expect(drive).toHaveAttribute("href", "https://drive.google.com/drive/folders/f1");
+    expect(drive).toHaveAttribute("target", "_blank");
+    expect(drive).toHaveAttribute("rel", expect.stringContaining("noopener"));
+    // the logo is decorative: the words name the link
+    expect(drive.querySelector("svg[aria-hidden=true]")).toBeInTheDocument();
+    // both links live in the header row
+    expect(drive.parentElement).toBe(
+      screen.getByRole("link", { name: /Open hangout/ }).parentElement
+    );
+  });
+
+  it("offers the Drive link without a hangout, and leaves it out when there is no folder", () => {
+    const { unmount } = render(<ItemModal item={{ ...item, hangoutId: null }} timeline={[]} />);
+    expect(screen.getByRole("link", { name: /Open in Google Drive/ })).toBeVisible();
+    expect(screen.queryByRole("link", { name: /Open hangout/ })).not.toBeInTheDocument();
+    unmount();
+
+    render(<ItemModal item={{ ...item, driveFolderId: null }} timeline={[]} />);
+    expect(screen.queryByRole("link", { name: /Open in Google Drive/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open hangout/ })).toBeVisible();
+  });
+
+  it("summarizes the stops in order with their times and lengths", () => {
+    render(
+      <ItemModal
+        item={{
+          ...item,
+          stops: [
+            { title: "Jack Astor's", when: "12:00 PM", durationMinutes: 90 },
+            { title: "Walk by the river", when: null, durationMinutes: 45 },
+            { title: "Ice cream", when: null, durationMinutes: 60 },
+          ],
+        }}
+        timeline={[]}
+      />
+    );
+    expect(screen.getByRole("heading", { name: "Stops" })).toBeVisible();
+    expect(screen.getByText("12:00 PM")).toBeVisible();
+    expect(screen.getByText("1 h 30 min")).toBeVisible();
+    // a stop nothing pins to the clock shows its place in the order instead
+    expect(screen.getByText("Stop 2")).toBeVisible();
+    expect(screen.getByText("45 min")).toBeVisible();
+    expect(screen.getByText("1 h")).toBeVisible();
+  });
+
+  it("is two columns only once the timeline has entries", () => {
+    const { unmount } = render(<ItemModal item={item} timeline={[]} />);
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    unmount();
+    render(<ItemModal item={item} timeline={[entry({})]} />);
+    expect(screen.getByRole("complementary")).toBeInTheDocument();
+  });
+
+  it("says an item is gone and clears the id from the link", async () => {
+    replace.mockClear();
+    render(<MissingItemModal />);
+    expect(screen.getByText("That item no longer exists")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Back to the list" }));
+    expect(replace).toHaveBeenCalledWith("/bucket-list", { scroll: false });
+    replace.mockClear();
     await userEvent.keyboard("{Escape}");
     expect(replace).toHaveBeenCalledWith("/bucket-list", { scroll: false });
   });

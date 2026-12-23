@@ -30,6 +30,14 @@ export interface BucketPerson {
   member: boolean;
 }
 
+/** One stop of the item's hangout for the modal's read-only summary: when (as text) and for how long. */
+export interface BucketStop {
+  title: string;
+  /** e.g. `12:00 PM`; null when nothing pins the clock. */
+  when: string | null;
+  durationMinutes: number;
+}
+
 export interface BucketItemView {
   id: string;
   title: string;
@@ -59,6 +67,10 @@ export interface BucketItemView {
   doneAt: Date | null;
   createdAt: Date;
   tags: string[];
+  /** Link to the Discord post an `/idea` item came from; null for items added in the app. */
+  discordMessageUrl: string | null;
+  /** The hangout's stops in order, commutes left out. */
+  stops: BucketStop[];
 }
 
 const NOTE_META_LINE = /^\s*(where|with):/i;
@@ -89,6 +101,30 @@ export type BucketInputResult = { ok: true; value: BucketInput } | { ok: false; 
 
 export function statusLabel(status: BucketStatus) {
   return STATUS_LABELS[status];
+}
+
+/**
+ * The meteorological season of a calendar day (`YYYY-MM-DD`): Mar-May spring, Jun-Aug summer,
+ * Sep-Nov fall, Dec-Feb winter. The year is the calendar year of the day, so December 2026 and
+ * January 2027 are "Winter 2026" and "Winter 2027".
+ */
+export function seasonOfDay(day: string): { season: BucketSeason; seasonYear: number } {
+  const month = Number(day.slice(5, 7));
+  const season: BucketSeason =
+    month >= 3 && month <= 5
+      ? "SPRING"
+      : month >= 6 && month <= 8
+        ? "SUMMER"
+        : month >= 9 && month <= 11
+          ? "FALL"
+          : "WINTER";
+  return { season, seasonYear: Number(day.slice(0, 4)) };
+}
+
+/** The day a Done item happened: its hangout's start day, else the Toronto day it was marked done. */
+export function doneDay(startSlot: string | null, doneAt: Date | null): string | null {
+  if (startSlot) return startSlot.slice(0, 10);
+  return doneAt ? doneAt.toLocaleDateString("en-CA", { timeZone: "America/Toronto" }) : null;
 }
 
 /** "Summer 2027", "Summer" (no year), or null when no season is set. */

@@ -55,6 +55,8 @@ const existing = (over: Partial<BucketItemView> = {}): BucketItemView => ({
   doneAt: null,
   createdAt: new Date("2026-11-01T00:00:00Z"),
   tags: ["outdoors"],
+  discordMessageUrl: null,
+  stops: [],
   ...over,
 });
 
@@ -247,52 +249,48 @@ describe("BucketItemDialog (edit)", () => {
       notes: "Bring snacks",
       season: "SUMMER",
       seasonYear: 2027,
-      driveFolder: "",
       tags: ["outdoors"],
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("offers a photos folder only when editing, and sends what was pasted", async () => {
+  it("never offers a photos folder: the app owns it, on a new item and on an edit", async () => {
     render(
       <BucketItemDialog item={existing({ driveFolderId: "1AbCdEfGhIjKlMnOpQrStUvWx" })} open />
     );
-    expect(screen.getByLabelText("Photos folder (optional)")).toHaveValue(
-      "1AbCdEfGhIjKlMnOpQrStUvWx"
-    );
+    expect(screen.queryByLabelText(/Photos folder/)).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/Google Drive folder/)).not.toBeInTheDocument();
 
-    await userEvent.clear(screen.getByLabelText("Photos folder (optional)"));
-    await userEvent.type(
-      screen.getByLabelText("Photos folder (optional)"),
-      "https://drive.google.com/drive/folders/abc"
-    );
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() =>
-      expect(actionMocks.saveBucketItemAction).toHaveBeenCalledWith(
-        expect.objectContaining({ driveFolder: "https://drive.google.com/drive/folders/abc" })
-      )
-    );
+    await waitFor(() => expect(actionMocks.saveBucketItemAction).toHaveBeenCalled());
+    expect(actionMocks.saveBucketItemAction.mock.calls[0][0]).not.toHaveProperty("driveFolder");
   });
 
   it("does not offer the photos folder on a new item", async () => {
     render(<BucketItemDialog />);
     await userEvent.click(screen.getByRole("button", { name: "Add an item" }));
-    expect(screen.queryByLabelText("Photos folder (optional)")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Photos folder/)).not.toBeInTheDocument();
   });
 
-  it("marks the photos folder invalid and ties the error to it when the action refuses it", async () => {
-    actionMocks.saveBucketItemAction.mockResolvedValue({
-      error: "That isn't a Google Drive folder link.",
-    });
-    render(<BucketItemDialog item={existing()} open />);
-    const field = screen.getByLabelText("Photos folder (optional)");
-    expect(field).not.toHaveAttribute("aria-invalid", "true");
-    await userEvent.type(field, "nope");
+  it("hides the season and year on a Done item and says the app sets them", async () => {
+    render(
+      <BucketItemDialog
+        item={existing({ status: "DONE", season: "FALL", seasonYear: 2026 })}
+        open
+      />
+    );
+    expect(screen.queryByLabelText("Year (optional)")).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.getByText(/set by the app from when the hangout happened/)).toBeVisible();
+
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    const alert = await screen.findByRole("alert");
-    expect(field).toHaveAttribute("aria-invalid", "true");
-    expect(field.getAttribute("aria-describedby")).toContain(alert.id);
+    await waitFor(() =>
+      expect(actionMocks.saveBucketItemAction).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "b1", season: null, seasonYear: null })
+      )
+    );
   });
+
   it("starts empty for an item with no notes, season or year", () => {
     render(
       <BucketItemDialog

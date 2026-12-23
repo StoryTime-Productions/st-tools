@@ -62,6 +62,8 @@ const item = (over: Partial<BucketItemView> = {}): BucketItemView => ({
   doneAt: null,
   createdAt: new Date("2026-11-01T00:00:00Z"),
   tags: [],
+  discordMessageUrl: null,
+  stops: [],
   ...over,
 });
 
@@ -114,6 +116,15 @@ describe("BucketItemCard", () => {
     expect(screen.getByRole("link", { name: /Lake day/ })).toHaveAttribute(
       "href",
       "/hub/hangouts/h1"
+    );
+  });
+
+  it("opens the item modal from the title of any card, linked to a hangout or not", () => {
+    render(<BucketItemCard item={item({ id: "b9", title: "Go camping" })} viewer={owner} />);
+
+    expect(screen.getByRole("link", { name: "Go camping" })).toHaveAttribute(
+      "href",
+      "/bucket-list?item=b9"
     );
   });
 
@@ -232,6 +243,19 @@ describe("BucketItemCard", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Actions for Camping" })).toHaveFocus()
     );
+  });
+
+  it("warns that the hangout goes with an item that has one, and that the photos are kept", async () => {
+    render(
+      <BucketItemCard
+        item={item({ status: "IN_PLAN", hangoutId: "h1", hangoutTitle: "Camping" })}
+        viewer={{ id: "admin", role: "ADMIN" }}
+      />
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Camping" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    expect(await screen.findByText(/along with its hangout and everything on it/)).toBeVisible();
+    expect(screen.getByText(/photo folder in Google Drive is kept/)).toBeVisible();
   });
 
   it("deletes once confirmed, reporting a failure first", async () => {
