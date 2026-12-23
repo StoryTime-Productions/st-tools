@@ -4,7 +4,6 @@ import { cn } from "@/lib/utils";
 const TABS = [
   { href: "/hub", label: "Overview" },
   { href: "/hub/calendar", label: "Calendar" },
-  { href: "/hub/ideas", label: "Ideas" },
 ] as const;
 
 export function HubTabs({ active }: { active: (typeof TABS)[number]["href"] }) {

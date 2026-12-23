@@ -14,9 +14,7 @@ const LOGGING = [
   "applyAttendance(",
 ];
 /** Deliberately not on a hangout's timeline. */
-const EXEMPT: Record<string, string> = {
-  dismissIdeaAction: "an idea has no hangout yet",
-};
+const EXEMPT: Record<string, string> = {};
 
 function actions(file: string) {
   const source = readFileSync(join(__dirname, "../../src/app/actions", `${file}.ts`), "utf8");
@@ -38,7 +36,7 @@ describe("hangout timeline coverage", () => {
         "setTransitAction",
       ])
     );
-    expect(names.length).toBeGreaterThan(25);
+    expect(names.length).toBeGreaterThan(20);
   });
 
   for (const file of FILES) {

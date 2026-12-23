@@ -68,7 +68,6 @@ async function loadHub() {
   const hangouts = {
     getHangoutSummaries: vi.fn().mockResolvedValue([]),
     getHangoutDetail: vi.fn().mockResolvedValue(HANGOUT),
-    getOpenIdeas: vi.fn().mockResolvedValue([]),
     getAvailabilityResponses: vi.fn().mockResolvedValue([{ userId: "u1", name: "Ann", slots: [] }]),
     getMemberOptions: vi.fn().mockResolvedValue([{ id: "u1", name: "Ann" }]),
     getCalendarHangouts: vi.fn().mockResolvedValue([{ id: "h1" }, { id: "h2" }]),
@@ -236,9 +235,6 @@ async function loadHub() {
     ),
     LockedIn: ({ startSlot }: { startSlot: string }) => <p data-testid="locked-in">{startSlot}</p>,
     ReopenAvailability: () => <button type="button">Reopen availability</button>,
-  }));
-  vi.doMock("@/app/hub/ideas/_components/idea-actions", () => ({
-    IdeaActions: ({ title }: { title: string }) => <button type="button">Promote {title}</button>,
   }));
   vi.doMock("@/app/hub/calendar/_components/hub-calendar", () => ({
     HubCalendar: ({
@@ -543,57 +539,11 @@ describe("hub pages", () => {
     expect(screen.getByTestId("costs")).toHaveTextContent("1 0 1 scheduled read-only");
   });
 
-  it("lists open ideas with admin actions and marks promoted hangouts", async () => {
-    const { IdeasPage, HangoutPage, getCurrentUser, hangouts } = await loadHub();
-
-    getCurrentUser.mockResolvedValue(null);
-    await expect(IdeasPage()).rejects.toThrow("REDIRECT");
-
+  it("sends the retired Ideas route to the bucket list and keeps the idea credit on a hangout", async () => {
+    const { IdeasPage, HangoutPage, getCurrentUser, hangouts, redirect } = await loadHub();
     getCurrentUser.mockResolvedValue(member);
-    const empty = render(await IdeasPage());
-    expect(screen.getByRole("heading", { level: 3, name: "No ideas yet" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: "Ideas" })).toBeInTheDocument();
-    // new ideas go to the ST-uff bucket list now; both the intro and the empty state say so and link there
-    expect(screen.getAllByText("/idea")).toHaveLength(2);
-    for (const link of screen.getAllByRole("link", { name: "ST-uff bucket list" })) {
-      expect(link).toHaveAttribute("href", "/bucket-list");
-    }
-    expect(screen.queryByText(/where an admin turns one into a hangout/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Promoted ideas become hangouts/)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ideas" })).toHaveAttribute("aria-current", "page");
-    expect(screen.queryByText(/Promote one/)).not.toBeInTheDocument();
-    empty.unmount();
-
-    hangouts.getOpenIdeas.mockResolvedValue([
-      {
-        id: "i1",
-        title: "Karaoke",
-        details: "Friday night?",
-        createdAt: new Date("2026-09-28T16:00:00Z"),
-        proposerName: "Sam Lee",
-        proposerAvatarUrl: null,
-      },
-      {
-        id: "i2",
-        title: "Hike",
-        details: null,
-        createdAt: new Date("2026-09-27T16:00:00Z"),
-        proposerName: "kai",
-        proposerAvatarUrl: "https://a/kai.png",
-      },
-    ]);
-    const members = render(await IdeasPage());
-    expect(screen.getByRole("heading", { name: "Karaoke" })).toBeInTheDocument();
-    expect(screen.getByText("Friday night?")).toBeInTheDocument();
-    expect(screen.getByText(/Sam Lee · Sep 28/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Promote/ })).not.toBeInTheDocument();
-    members.unmount();
-
-    getCurrentUser.mockResolvedValue(admin);
-    const admins = render(await IdeasPage());
-    expect(screen.getByText(/where an admin turns one into a hangout/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Promote Hike" })).toBeInTheDocument();
-    admins.unmount();
+    expect(() => IdeasPage()).toThrow("REDIRECT");
+    expect(redirect).toHaveBeenCalledWith("/bucket-list");
 
     hangouts.getHangoutDetail.mockResolvedValueOnce({ ...HANGOUT, proposerName: "Sam Lee" });
     render(await HangoutPage({ params: Promise.resolve({ hangoutId: "h1" }) }));
