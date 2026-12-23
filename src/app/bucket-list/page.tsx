@@ -3,6 +3,7 @@ import { BUCKET_STATUSES } from "@/lib/bucket-list-core";
 import { getBucketList, withPhotoCovers } from "@/lib/bucket-list";
 import { getCurrentUser } from "@/lib/get-current-user";
 import { getItemTimeline } from "@/lib/hangout-timeline";
+import { getMemberOptions } from "@/lib/hangouts";
 
 export default async function BucketListPage({
   searchParams,
@@ -18,7 +19,15 @@ export default async function BucketListPage({
   const open = itemId
     ? BUCKET_STATUSES.flatMap((status) => grouped[status]).find((item) => item.id === itemId)
     : undefined;
-  const modal = open ? { item: open, timeline: await getItemTimeline(open.id) } : null;
+  // only an admin can edit a finished event, so only then is the member list needed
+  const editable = user.role === "ADMIN" && open?.status === "DONE" && open.hangoutId !== null;
+  const modal = open
+    ? {
+        item: open,
+        timeline: await getItemTimeline(open.id),
+        members: editable ? await getMemberOptions() : null,
+      }
+    : null;
 
   return (
     <BucketListView

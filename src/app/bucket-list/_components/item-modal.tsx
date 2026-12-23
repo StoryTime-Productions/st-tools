@@ -1,9 +1,11 @@
 "use client";
 
+import { useRef, useState, type RefObject } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CalendarDays, ExternalLink, MapPin, MessageSquare } from "lucide-react";
+import { CalendarDays, ExternalLink, MapPin, MessageSquare, Pencil } from "lucide-react";
 import { BucketGallery } from "@/app/bucket-list/_components/bucket-gallery";
+import { EditEventDialog, type EventMember } from "@/app/bucket-list/_components/edit-event-dialog";
 import { ItemTimeline } from "@/app/bucket-list/_components/item-timeline";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -101,7 +103,20 @@ function DriveLink({ item, className }: { item: BucketItemView; className?: stri
  * buttons sit under it (side by side on desktop, stacked on a phone). In the wide two-column modal
  * they stay beside the title on desktop and drop under it on a phone.
  */
-function Details({ item, narrow }: { item: BucketItemView; narrow: boolean }) {
+function Details({
+  item,
+  narrow,
+  canEdit,
+  onEdit,
+  editButtonRef,
+}: {
+  item: BucketItemView;
+  narrow: boolean;
+  /** An admin looking at a finished event: a pencil by the title opens the event editor. */
+  canEdit: boolean;
+  onEdit: () => void;
+  editButtonRef: RefObject<HTMLButtonElement | null>;
+}) {
   const season = seasonLabel(item.season, item.seasonYear);
   const buttonFit = narrow ? "justify-center md:flex-1" : "max-md:justify-center";
   return (
@@ -112,12 +127,28 @@ function Details({ item, narrow }: { item: BucketItemView; narrow: boolean }) {
           narrow ? "flex-col md:pr-8" : "justify-between max-md:flex-col"
         )}
       >
-        <DialogTitle
-          tabIndex={-1}
-          className="min-w-0 flex-1 text-xl leading-snug break-words outline-none max-md:pr-9"
-        >
-          {item.title}
-        </DialogTitle>
+        <div className="flex min-w-0 flex-1 items-center gap-2 max-md:pr-9">
+          <DialogTitle
+            tabIndex={-1}
+            className="min-w-0 text-xl leading-snug break-words outline-none"
+          >
+            {item.title}
+          </DialogTitle>
+          {canEdit ? (
+            <Button
+              ref={editButtonRef}
+              type="button"
+              variant="outline"
+              size="icon"
+              className="size-8 shrink-0 max-md:size-11"
+              aria-label="Edit event"
+              title="Edit event"
+              onClick={onEdit}
+            >
+              <Pencil aria-hidden="true" className="size-4" />
+            </Button>
+          ) : null}
+        </div>
         {item.hangoutId || item.driveFolderId ? (
           <div
             className={cn(
@@ -214,12 +245,18 @@ const COLUMN_CAP_PHONE = "max-sm:[&>[data-slot=scroll-area-viewport]]:max-h-[cal
 export function ItemModal({
   item,
   timeline,
+  editorMembers = null,
 }: {
   item: BucketItemView;
   timeline: TimelineEntryView[];
+  /** Given only to an admin looking at a finished event: they get the Edit event button. */
+  editorMembers?: EventMember[] | null;
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const [editing, setEditing] = useState(false);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const canEdit = Boolean(editorMembers) && item.status === "DONE" && item.hangoutId !== null;
   const hasHangout = item.hangoutId !== null;
   const twoColumns = timeline.length > 0;
   // enough to fill a phone screen: timeline entries, stops or photos; anything less is a short sheet
@@ -261,7 +298,13 @@ export function ItemModal({
       >
         <div className={cn("grid min-h-0", twoColumns && "md:grid-cols-[1fr_380px]")}>
           <ScrollArea className={cn("min-h-0", COLUMN_CAP, COLUMN_CAP_PHONE)}>
-            <Details item={item} narrow={!twoColumns} />
+            <Details
+              item={item}
+              narrow={!twoColumns}
+              canEdit={canEdit}
+              onEdit={() => setEditing(true)}
+              editButtonRef={editButton}
+            />
             {hasHangout ? (
               <div className={cn("border-t p-5", twoColumns && "md:hidden")}>
                 <h3 className="mb-2 text-sm font-semibold">Timeline</h3>
@@ -278,6 +321,14 @@ export function ItemModal({
             </aside>
           ) : null}
         </div>
+        {editing && editorMembers ? (
+          <EditEventDialog
+            item={item}
+            members={editorMembers}
+            onOpenChange={(open) => setEditing(open)}
+            returnFocusTo={() => editButton.current}
+          />
+        ) : null}
       </DialogContent>
     </Dialog>
   );

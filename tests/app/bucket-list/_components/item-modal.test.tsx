@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const replace = vi.hoisted(() => vi.fn());
@@ -7,6 +7,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace }),
   usePathname: () => "/bucket-list",
 }));
+vi.mock("@/app/actions/hangouts", () => ({ updatePastEventAction: vi.fn() }));
 vi.mock("@/app/bucket-list/_components/bucket-gallery", () => ({
   BucketGallery: () => <div>gallery</div>,
 }));
@@ -34,8 +35,8 @@ const item: BucketItemView = {
   place: "Jack Astor's",
   description: "A long dinner.",
   people: [
-    { name: "Nirav Patel", avatarUrl: null, member: true },
-    { name: "Guest One", avatarUrl: null, member: false },
+    { id: "u1", name: "Nirav Patel", avatarUrl: null, member: true },
+    { id: null, name: "Guest One", avatarUrl: null, member: false },
   ],
   doneAt: new Date("2026-12-12T23:00:00Z"),
   createdAt: new Date("2026-12-01T00:00:00Z"),
@@ -187,6 +188,51 @@ describe("ItemModal", () => {
     render(<ItemModal item={{ ...item, driveFolderId: null }} timeline={[]} />);
     expect(screen.queryByRole("link", { name: /Open in Google Drive/ })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Open hangout/ })).toBeVisible();
+  });
+
+  describe("Edit event (admins, finished events)", () => {
+    const members = [
+      { id: "u1", name: "Nirav Patel" },
+      { id: "u2", name: "Ann" },
+    ];
+
+    it("puts a labelled pencil button beside the title, not among the link buttons", () => {
+      render(<ItemModal item={item} timeline={[]} editorMembers={members} />);
+      const pencil = screen.getByRole("button", { name: "Edit event" });
+      const title = screen.getByRole("heading", { name: "Winter Dinner Catch-Up" });
+      expect(pencil.parentElement).toBe(title.parentElement);
+      expect(pencil).toHaveAttribute("title", "Edit event");
+    });
+
+    it("gives an admin the button, which opens the editor with the saved event", async () => {
+      render(<ItemModal item={item} timeline={[]} editorMembers={members} />);
+      const button = screen.getByRole("button", { name: "Edit event" });
+      await userEvent.click(button);
+      const dialog = await screen.findByRole("dialog", { name: "Edit event" });
+      expect(within(dialog).getByLabelText("Place")).toHaveValue("Jack Astor's");
+      expect(within(dialog).getByRole("checkbox", { name: "Nirav Patel" })).toBeChecked();
+      expect(within(dialog).getByRole("checkbox", { name: "Ann" })).not.toBeChecked();
+      expect(within(dialog).getByRole("button", { name: "Remove guest Guest One" })).toBeVisible();
+
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit event" })).toBeNull());
+      await waitFor(() => expect(button).toHaveFocus());
+    });
+
+    it("does not offer it to anyone else, or for an event that is not finished", () => {
+      const { rerender } = render(<ItemModal item={item} timeline={[]} />);
+      expect(screen.queryByRole("button", { name: "Edit event" })).not.toBeInTheDocument();
+
+      rerender(
+        <ItemModal item={{ ...item, status: "IN_PLAN" }} timeline={[]} editorMembers={members} />
+      );
+      expect(screen.queryByRole("button", { name: "Edit event" })).not.toBeInTheDocument();
+
+      rerender(
+        <ItemModal item={{ ...item, hangoutId: null }} timeline={[]} editorMembers={members} />
+      );
+      expect(screen.queryByRole("button", { name: "Edit event" })).not.toBeInTheDocument();
+    });
   });
 
   it("summarizes the stops in order with their times and lengths", () => {
