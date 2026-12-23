@@ -4,7 +4,14 @@ import { addDays, todayKey, torontoToUtc } from "@/lib/calendar";
 import { claim, unclaim } from "@/lib/bot-tick";
 import { postToChannel } from "@/lib/discord";
 import { deadlineReminderMessage, photoFolderMessage } from "@/lib/discord-messages";
-import { createEventFolder, driveConfigured, listFolderPhotos, renameFolder } from "@/lib/drive";
+import { doneDay, seasonOfDay } from "@/lib/bucket-list-core";
+import {
+  createEventFolder,
+  deleteFolder,
+  driveConfigured,
+  listFolderPhotos,
+  renameFolder,
+} from "@/lib/drive";
 import { logBotPost, logHangoutEvent } from "@/lib/hangout-events";
 import { hangoutEnd } from "@/lib/lifecycle";
 import { prisma } from "@/lib/prisma";
@@ -94,7 +101,12 @@ export async function finishDueHangouts(now = new Date()) {
 
     const flipped = await prisma.bucketItem.updateMany({
       where: { id: hangout.bucketItemId, status: "IN_PLAN" },
-      data: { status: "DONE", doneAt: end, ...(folderId ? { driveFolderId: folderId } : {}) },
+      data: {
+        status: "DONE",
+        doneAt: end,
+        ...seasonOfDay(hangout.startSlot!.slice(0, 10)),
+        ...(folderId ? { driveFolderId: folderId } : {}),
+      },
     });
     if (flipped.count === 0) continue;
     await logHangoutEvent({
@@ -106,6 +118,105 @@ export async function finishDueHangouts(now = new Date()) {
     finished++;
   }
   return finished;
+}
+
+/**
+ * The app owns each Done event's photo folder; nobody sets or edits the link. A Done item with no
+ * folder (finished before Drive was set up, or made by a migration or backfill) gets one here, a few
+ * per pass. A folder that has vanished from Drive is only noted on the timeline (see
+ * `syncEventFolderName`), never swapped: the app may merely have lost access to it, and a new folder
+ * would hide the photos that are still in the old one. Nothing is announced in Discord for these.
+ */
+export async function ensureEventFolders(limit = 5) {
+  const parent = process.env.DRIVE_ST_UFF_FOLDER_ID;
+  if (!parent || !driveConfigured()) return 0;
+  const live = { status: { not: HangoutStatus.CANCELLED }, startSlot: { not: null } };
+  const items = await prisma.bucketItem.findMany({
+    where: { status: "DONE", driveFolderId: null, hangouts: { some: live } },
+    orderBy: { doneAt: "desc" },
+    take: limit,
+    select: {
+      id: true,
+      hangouts: {
+        where: live,
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: {
+          id: true,
+          title: true,
+          startSlot: true,
+          stops: { select: { type: true, title: true }, orderBy: { position: "asc" } },
+        },
+      },
+    },
+  });
+
+  let created = 0;
+  for (const item of items) {
+    const hangout = item.hangouts[0];
+    if (!hangout?.startSlot) continue;
+    const place = hangout.stops.find((stop) => stop.type !== "COMMUTE")?.title ?? null;
+    const folder = await createEventFolder(
+      parent,
+      eventFolderName(hangout.startSlot, hangout.title, place)
+    );
+    if (!folder) {
+      console.error("event folder not created for", hangout.id);
+      continue;
+    }
+    // two overlapping ticks can both get here; only the first to save keeps its folder
+    const linked = await prisma.bucketItem.updateMany({
+      where: { id: item.id, driveFolderId: null },
+      data: { driveFolderId: folder.id },
+    });
+    if (linked.count === 0) {
+      await deleteFolder(folder.id);
+      continue;
+    }
+    await logHangoutEvent({
+      hangoutId: hangout.id,
+      actorId: null,
+      kind: "lifecycle.folder",
+      summary: "A photo folder was created for the event",
+      after: { driveFolderId: folder.id },
+    });
+    created++;
+  }
+  return created;
+}
+
+/**
+ * A Done item's season and year are the day its hangout happened, never typed in. Reads already show
+ * them that way; this keeps the saved values in step (a migrated item, or a hangout whose date was
+ * changed after it finished).
+ */
+export async function syncDoneSeasons() {
+  const items = await prisma.bucketItem.findMany({
+    where: { status: "DONE" },
+    select: {
+      id: true,
+      season: true,
+      seasonYear: true,
+      doneAt: true,
+      hangouts: {
+        where: { status: { not: HangoutStatus.CANCELLED } },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { startSlot: true },
+      },
+    },
+  });
+
+  let fixed = 0;
+  for (const item of items) {
+    const day = doneDay(item.hangouts[0]?.startSlot ?? null, item.doneAt);
+    if (!day) continue;
+    const want = seasonOfDay(day);
+    if (item.season === want.season && item.seasonYear === want.seasonYear) continue;
+    await prisma.bucketItem.update({ where: { id: item.id }, data: want });
+    fixed++;
+  }
+  return fixed;
 }
 
 /**

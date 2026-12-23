@@ -5,6 +5,8 @@ const OTHER = "22222222-2222-4222-8222-222222222222";
 const ITEM = "33333333-3333-4333-8333-333333333333";
 const NOT_ALLOWED =
   "Only the person who suggested it or an admin can change this item; once it is done, only an admin.";
+const HANGOUT_ADMIN_ONLY =
+  "Only an admin can delete an item that has a hangout, because the hangout is deleted with it.";
 
 async function load(user: unknown = { id: ME, role: "MEMBER" }) {
   vi.resetModules();
@@ -19,15 +21,20 @@ async function load(user: unknown = { id: ME, role: "MEMBER" }) {
   };
   const prisma = {
     bucketItem: {
-      findUnique: vi.fn().mockResolvedValue({ suggestedById: ME, status: "TODO" }),
+      findUnique: vi
+        .fn()
+        .mockResolvedValue({ suggestedById: ME, status: "TODO", _count: { hangouts: 0 } }),
       update: vi.fn().mockResolvedValue({}),
       delete: vi.fn().mockResolvedValue({}),
     },
     tag: { findMany: vi.fn().mockResolvedValue([]) },
     hangout: {
       findUnique: vi.fn().mockResolvedValue({ status: "SCHEDULED", bucketItem: null }),
+      deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
-    $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<void>) => fn(tx)),
+    $transaction: vi.fn(async (arg: ((t: typeof tx) => Promise<void>) | Promise<unknown>[]) =>
+      Array.isArray(arg) ? Promise.all(arg) : arg(tx)
+    ),
   };
   vi.doMock("next/cache", () => ({ revalidatePath }));
   vi.doMock("@/lib/get-current-user", () => ({ getCurrentUser }));
@@ -122,6 +129,25 @@ describe("saveBucketItemAction", () => {
     expect(tx.bucketItem.create).not.toHaveBeenCalled();
   });
 
+  it("leaves a Done item's season and year to the app, whatever is sent", async () => {
+    const { saveBucketItemAction, prisma, tx } = await load({ id: OTHER, role: "ADMIN" });
+    prisma.bucketItem.findUnique.mockResolvedValue({ suggestedById: ME, status: "DONE" });
+    expect(
+      await saveBucketItemAction({
+        id: ITEM,
+        title: "Renamed",
+        season: "WINTER",
+        seasonYear: 2030,
+        // a folder in the input is ignored too: the app owns it
+        ...({ driveFolder: "https://drive.google.com/drive/folders/abc" } as object),
+      })
+    ).toEqual({ success: true });
+    expect(tx.bucketItem.update).toHaveBeenCalledWith({
+      where: { id: ITEM },
+      data: { title: "Renamed", notes: null, tags: { set: [] } },
+    });
+  });
+
   it("lets an admin edit someone else's item", async () => {
     const { saveBucketItemAction, prisma, tx } = await load({ id: OTHER, role: "ADMIN" });
     prisma.bucketItem.findUnique.mockResolvedValue({ suggestedById: ME });
@@ -180,26 +206,65 @@ describe("deleteBucketItemAction", () => {
     expect(prisma.bucketItem.delete).toHaveBeenCalledWith({ where: { id: ITEM } });
     expect(revalidatePath).toHaveBeenCalledWith("/bucket-list");
     expect(revalidatePath).toHaveBeenCalledWith("/hub");
+    expect(revalidatePath).toHaveBeenCalledWith("/hub/calendar");
+  });
+
+  it("deletes the item's hangouts with it, so it is gone from the Hub too", async () => {
+    const admin = await load({ id: OTHER, role: "ADMIN" });
+    admin.prisma.bucketItem.findUnique.mockResolvedValue({
+      suggestedById: ME,
+      status: "DONE",
+      _count: { hangouts: 1 },
+    });
+    expect(await admin.deleteBucketItemAction(ITEM)).toEqual({ success: true });
+    expect(admin.prisma.hangout.deleteMany).toHaveBeenCalledWith({ where: { bucketItemId: ITEM } });
+    expect(admin.prisma.bucketItem.delete).toHaveBeenCalledWith({ where: { id: ITEM } });
+  });
+
+  it("keeps a member from deleting an item that has a hangout", async () => {
+    const suggester = await load();
+    suggester.prisma.bucketItem.findUnique.mockResolvedValue({
+      suggestedById: ME,
+      status: "IN_PLAN",
+      _count: { hangouts: 1 },
+    });
+    expect(await suggester.deleteBucketItemAction(ITEM)).toEqual({ error: HANGOUT_ADMIN_ONLY });
+    expect(suggester.prisma.hangout.deleteMany).not.toHaveBeenCalled();
+    expect(suggester.prisma.bucketItem.delete).not.toHaveBeenCalled();
   });
 
   it("leaves a Done item to the admins, even for the suggester", async () => {
     const suggester = await load();
-    suggester.prisma.bucketItem.findUnique.mockResolvedValue({ suggestedById: ME, status: "DONE" });
+    suggester.prisma.bucketItem.findUnique.mockResolvedValue({
+      suggestedById: ME,
+      status: "DONE",
+      _count: { hangouts: 0 },
+    });
     expect(await suggester.deleteBucketItemAction(ITEM)).toEqual({ error: NOT_ALLOWED });
     expect(suggester.prisma.bucketItem.delete).not.toHaveBeenCalled();
 
     const admin = await load({ id: OTHER, role: "ADMIN" });
-    admin.prisma.bucketItem.findUnique.mockResolvedValue({ suggestedById: ME, status: "DONE" });
+    admin.prisma.bucketItem.findUnique.mockResolvedValue({
+      suggestedById: ME,
+      status: "DONE",
+      _count: { hangouts: 0 },
+    });
     expect(await admin.deleteBucketItemAction(ITEM)).toEqual({ success: true });
   });
 
   it("lets an admin delete, refuses another member, reports a missing item", async () => {
     const admin = await load({ id: OTHER, role: "ADMIN" });
-    admin.prisma.bucketItem.findUnique.mockResolvedValue({ suggestedById: ME });
+    admin.prisma.bucketItem.findUnique.mockResolvedValue({
+      suggestedById: ME,
+      _count: { hangouts: 0 },
+    });
     expect(await admin.deleteBucketItemAction(ITEM)).toEqual({ success: true });
 
     const member = await load({ id: OTHER, role: "MEMBER" });
-    member.prisma.bucketItem.findUnique.mockResolvedValue({ suggestedById: ME });
+    member.prisma.bucketItem.findUnique.mockResolvedValue({
+      suggestedById: ME,
+      _count: { hangouts: 0 },
+    });
     expect(await member.deleteBucketItemAction(ITEM)).toEqual({
       error: NOT_ALLOWED,
     });

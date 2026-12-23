@@ -164,6 +164,31 @@ describe("ItemModal", () => {
     expect(screen.queryByRole("heading", { name: "Stops" })).not.toBeInTheDocument();
   });
 
+  it("links to the event's Google Drive folder, in a new tab, beside the hangout link", () => {
+    render(<ItemModal item={item} timeline={[]} />);
+    const drive = screen.getByRole("link", { name: /Open in Google Drive/ });
+    expect(drive).toHaveAttribute("href", "https://drive.google.com/drive/folders/f1");
+    expect(drive).toHaveAttribute("target", "_blank");
+    expect(drive).toHaveAttribute("rel", expect.stringContaining("noopener"));
+    // the logo is decorative: the words name the link
+    expect(drive.querySelector("svg[aria-hidden=true]")).toBeInTheDocument();
+    // both links live in the header row
+    expect(drive.parentElement).toBe(
+      screen.getByRole("link", { name: /Open hangout/ }).parentElement
+    );
+  });
+
+  it("offers the Drive link without a hangout, and leaves it out when there is no folder", () => {
+    const { unmount } = render(<ItemModal item={{ ...item, hangoutId: null }} timeline={[]} />);
+    expect(screen.getByRole("link", { name: /Open in Google Drive/ })).toBeVisible();
+    expect(screen.queryByRole("link", { name: /Open hangout/ })).not.toBeInTheDocument();
+    unmount();
+
+    render(<ItemModal item={{ ...item, driveFolderId: null }} timeline={[]} />);
+    expect(screen.queryByRole("link", { name: /Open in Google Drive/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open hangout/ })).toBeVisible();
+  });
+
   it("summarizes the stops in order with their times and lengths", () => {
     render(
       <ItemModal
