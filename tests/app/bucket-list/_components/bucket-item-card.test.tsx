@@ -245,6 +245,19 @@ describe("BucketItemCard", () => {
     );
   });
 
+  it("warns that the hangout goes with an item that has one, and that the photos are kept", async () => {
+    render(
+      <BucketItemCard
+        item={item({ status: "IN_PLAN", hangoutId: "h1", hangoutTitle: "Camping" })}
+        viewer={{ id: "admin", role: "ADMIN" }}
+      />
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Camping" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    expect(await screen.findByText(/along with its hangout and everything on it/)).toBeVisible();
+    expect(screen.getByText(/photo folder in Google Drive is kept/)).toBeVisible();
+  });
+
   it("deletes once confirmed, reporting a failure first", async () => {
     actionMocks.deleteBucketItemAction
       .mockResolvedValueOnce({ error: "Only an admin can change this." })

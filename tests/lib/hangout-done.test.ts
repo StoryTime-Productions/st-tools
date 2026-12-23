@@ -29,6 +29,7 @@ async function load(driveOn = true) {
     bucketItem: {
       findMany: vi.fn().mockResolvedValue([]),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      update: vi.fn().mockResolvedValue({}),
     },
   };
   const claim = vi.fn().mockResolvedValue(true);
@@ -36,6 +37,7 @@ async function load(driveOn = true) {
   const postToChannel = vi.fn().mockResolvedValue("m-1");
   const createEventFolder = vi.fn().mockResolvedValue({ id: "f1", link: "x" });
   const renameFolder = vi.fn().mockResolvedValue("renamed");
+  const deleteFolder = vi.fn().mockResolvedValue(true);
   const listFolderPhotos = vi.fn().mockResolvedValue({ state: "ok", photos: [] });
   const logHangoutEvent = vi.fn().mockResolvedValue(undefined);
   const logBotPost = vi.fn().mockResolvedValue(undefined);
@@ -44,6 +46,7 @@ async function load(driveOn = true) {
   vi.doMock("@/lib/discord", () => ({ postToChannel }));
   vi.doMock("@/lib/drive", () => ({
     createEventFolder,
+    deleteFolder,
     renameFolder,
     listFolderPhotos,
     driveConfigured: () => driveOn,
@@ -57,6 +60,7 @@ async function load(driveOn = true) {
     unclaim,
     postToChannel,
     createEventFolder,
+    deleteFolder,
     renameFolder,
     listFolderPhotos,
     logHangoutEvent,
@@ -89,6 +93,145 @@ describe("names and times", () => {
   });
 });
 
+const doneItem = (over: Record<string, unknown> = {}) => ({
+  id: "b1",
+  hangouts: [
+    {
+      id: "h1",
+      title: "Bowling night",
+      startSlot: "2026-12-12T19:00",
+      stops: [
+        { type: "COMMUTE", title: "Drive" },
+        { type: "LOCATION", title: "Pins & Co" },
+      ],
+    },
+  ],
+  ...over,
+});
+
+describe("ensureEventFolders", () => {
+  it("gives a Done item that has no folder one, saves it and logs it, without announcing", async () => {
+    const mod = await load();
+    mod.prisma.bucketItem.findMany.mockResolvedValue([doneItem()]);
+
+    expect(await mod.ensureEventFolders()).toBe(1);
+    expect(mod.createEventFolder).toHaveBeenCalledWith(
+      "parent-folder",
+      "2026-12-12 Bowling night @ Pins & Co"
+    );
+    expect(mod.prisma.bucketItem.updateMany).toHaveBeenCalledWith({
+      where: { id: "b1", driveFolderId: null },
+      data: { driveFolderId: "f1" },
+    });
+    expect(mod.logHangoutEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ hangoutId: "h1", kind: "lifecycle.folder" })
+    );
+    expect(mod.postToChannel).not.toHaveBeenCalled();
+  });
+
+  it("only looks at Done items without a folder, and a few at a time", async () => {
+    const mod = await load();
+    await mod.ensureEventFolders(2);
+    expect(mod.prisma.bucketItem.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ status: "DONE", driveFolderId: null }),
+        take: 2,
+      })
+    );
+  });
+
+  it("does nothing while Drive or the st-uff folder is not set up", async () => {
+    const off = await load(false);
+    expect(await off.ensureEventFolders()).toBe(0);
+    expect(off.prisma.bucketItem.findMany).not.toHaveBeenCalled();
+
+    vi.stubEnv("DRIVE_ST_UFF_FOLDER_ID", "");
+    const noParent = await load();
+    expect(await noParent.ensureEventFolders()).toBe(0);
+    expect(noParent.prisma.bucketItem.findMany).not.toHaveBeenCalled();
+  });
+
+  it("leaves the item alone when Drive cannot make the folder, to try again next pass", async () => {
+    const mod = await load();
+    mod.prisma.bucketItem.findMany.mockResolvedValue([doneItem()]);
+    mod.createEventFolder.mockResolvedValue(null);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(await mod.ensureEventFolders()).toBe(0);
+    expect(mod.prisma.bucketItem.updateMany).not.toHaveBeenCalled();
+    expect(mod.logHangoutEvent).not.toHaveBeenCalled();
+  });
+
+  it("deletes the extra folder when another pass saved one first", async () => {
+    const mod = await load();
+    mod.prisma.bucketItem.findMany.mockResolvedValue([doneItem()]);
+    mod.prisma.bucketItem.updateMany.mockResolvedValue({ count: 0 });
+
+    expect(await mod.ensureEventFolders()).toBe(0);
+    expect(mod.deleteFolder).toHaveBeenCalledWith("f1");
+    expect(mod.logHangoutEvent).not.toHaveBeenCalled();
+  });
+
+  it("skips an item whose hangout has no date to name the folder by", async () => {
+    const mod = await load();
+    mod.prisma.bucketItem.findMany.mockResolvedValue([
+      doneItem({ hangouts: [] }),
+      doneItem({ hangouts: [{ id: "h2", title: "x", startSlot: null, stops: [] }] }),
+    ]);
+    expect(await mod.ensureEventFolders()).toBe(0);
+    expect(mod.createEventFolder).not.toHaveBeenCalled();
+  });
+});
+
+describe("syncDoneSeasons", () => {
+  const row = (over: Record<string, unknown>) => ({
+    id: "b1",
+    season: null,
+    seasonYear: null,
+    doneAt: null,
+    hangouts: [{ startSlot: "2026-10-12T09:00" }],
+    ...over,
+  });
+
+  it("sets a Done item's season and year from the day its hangout happened", async () => {
+    const mod = await load();
+    mod.prisma.bucketItem.findMany.mockResolvedValue([row({})]);
+    expect(await mod.syncDoneSeasons()).toBe(1);
+    expect(mod.prisma.bucketItem.update).toHaveBeenCalledWith({
+      where: { id: "b1" },
+      data: { season: "FALL", seasonYear: 2026 },
+    });
+  });
+
+  it("corrects a wrong value, and leaves a right one and an undated item alone", async () => {
+    const mod = await load();
+    mod.prisma.bucketItem.findMany.mockResolvedValue([
+      row({ id: "wrong", season: "SUMMER", seasonYear: 2030 }),
+      row({ id: "right", season: "FALL", seasonYear: 2026 }),
+      row({ id: "undated", hangouts: [], doneAt: null }),
+    ]);
+    expect(await mod.syncDoneSeasons()).toBe(1);
+    expect(mod.prisma.bucketItem.update).toHaveBeenCalledTimes(1);
+    expect(mod.prisma.bucketItem.update).toHaveBeenCalledWith({
+      where: { id: "wrong" },
+      data: { season: "FALL", seasonYear: 2026 },
+    });
+  });
+
+  it("falls back to the Toronto day it was marked done when there is no hangout date", async () => {
+    const mod = await load();
+    // 03:30 UTC on Dec 1 is still the evening of Nov 30 in Toronto: fall, not winter
+    mod.prisma.bucketItem.findMany.mockResolvedValue([
+      row({ hangouts: [], doneAt: new Date("2026-12-01T03:30:00Z") }),
+    ]);
+    await mod.syncDoneSeasons();
+    expect(mod.prisma.bucketItem.update).toHaveBeenCalledWith({
+      where: { id: "b1" },
+      data: { season: "FALL", seasonYear: 2026 },
+    });
+  });
+});
+
 describe("finishDueHangouts", () => {
   it("moves an ended hangout's item to Done with a new folder and logs both", async () => {
     const mod = await load();
@@ -101,7 +244,14 @@ describe("finishDueHangouts", () => {
     );
     expect(mod.prisma.bucketItem.updateMany).toHaveBeenCalledWith({
       where: { id: "b1", status: "IN_PLAN" },
-      data: { status: "DONE", doneAt: new Date("2026-12-13T02:30:00Z"), driveFolderId: "f1" },
+      data: {
+        status: "DONE",
+        doneAt: new Date("2026-12-13T02:30:00Z"),
+        // the season and year come from the day it happened, not from anyone's choice
+        season: "WINTER",
+        seasonYear: 2026,
+        driveFolderId: "f1",
+      },
     });
     expect(mod.logHangoutEvent.mock.calls.map(([e]) => e.kind)).toEqual([
       "lifecycle.folder",

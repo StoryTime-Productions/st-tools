@@ -70,12 +70,18 @@ export function BucketItemCard({ item, viewer }: { item: BucketItemView; viewer:
   }
 
   async function handleDelete() {
-    const confirmed = await confirm(`"${item.title}" will be deleted. This can't be undone.`, {
-      title: "Delete this item?",
-      confirmLabel: "Delete",
-      destructive: true,
-      returnFocusTo: () => menuButton.current,
-    });
+    const withHangout = item.hangoutId
+      ? ", along with its hangout and everything on it (availability, rides, costs, timeline). The photo folder in Google Drive is kept"
+      : "";
+    const confirmed = await confirm(
+      `"${item.title}" will be deleted${withHangout}. This can't be undone.`,
+      {
+        title: "Delete this item?",
+        confirmLabel: "Delete",
+        destructive: true,
+        returnFocusTo: () => menuButton.current,
+      }
+    );
     if (!confirmed) return;
     startTransition(async () => {
       const result = await deleteBucketItemAction(item.id);
