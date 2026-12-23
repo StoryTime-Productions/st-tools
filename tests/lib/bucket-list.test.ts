@@ -235,8 +235,8 @@ describe("bucket list queries", () => {
           { durationMinutes: 120, arriveBy: null, type: "LOCATION", title: "Lac Saint-Louis" },
         ],
         attendees: [
-          { user: { name: "Bob", email: "b@x.test", avatarUrl: "https://img/b.png" } },
-          { user: { name: null, email: "cy@x.test", avatarUrl: null } },
+          { user: { id: "u-bob", name: "Bob", email: "b@x.test", avatarUrl: "https://img/b.png" } },
+          { user: { id: "u-cy", name: null, email: "cy@x.test", avatarUrl: null } },
         ],
         guests: [{ name: "Devon" }],
       },
@@ -266,9 +266,9 @@ describe("bucket list queries", () => {
       place: "Lac Saint-Louis",
       description: "A day on the water.",
       people: [
-        { name: "Bob", avatarUrl: "https://img/b.png", member: true },
-        { name: "cy", avatarUrl: null, member: true },
-        { name: "Devon", avatarUrl: null, member: false },
+        { id: "u-bob", name: "Bob", avatarUrl: "https://img/b.png", member: true },
+        { id: "u-cy", name: "cy", avatarUrl: null, member: true },
+        { id: null, name: "Devon", avatarUrl: null, member: false },
       ],
       id: "b1",
       suggestedByName: "Alice",

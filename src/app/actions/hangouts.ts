@@ -229,6 +229,163 @@ export async function uploadHangoutCoverAction(formData: FormData): Promise<Hang
   return saveHangoutCover(hangoutId.data, cover.url, admin.id);
 }
 
+const ONLY_FINISHED = "Only a finished event with a hangout can be edited here.";
+
+const pastEventSchema = z.object({
+  itemId: z.string().uuid(),
+  place: z.string().trim().max(120, "Keep the place under 120 characters"),
+  description: z.string().trim().max(500, "Keep the description under 500 characters"),
+  memberIds: z.array(z.string().uuid()).max(200),
+  guests: z
+    .array(z.string().trim().min(1, "A guest needs a name").max(80, "Keep guest names short"))
+    .max(100, "That is a lot of guests"),
+});
+
+export type PastEventInput = z.input<typeof pastEventSchema>;
+
+/**
+ * An admin fixes up a finished event: where it was, a line about it, and who came (members and
+ * guests). It is quiet on purpose: the event is over, so nothing is queued for Discord. Members who
+ * are not ticked become Not going (their rows, cars and rides stay); guests are matched by name so
+ * the ones that stay keep their commute notes. Logged on the timeline; the Drive folder follows the
+ * place.
+ */
+export async function updatePastEventAction(input: PastEventInput): Promise<HangoutActionResult> {
+  const admin = await requireAdmin();
+  if (!admin) return { error: FORBIDDEN };
+
+  const parsed = pastEventSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const { itemId, place, description } = parsed.data;
+  const memberIds = Array.from(new Set(parsed.data.memberIds));
+  const guestKey = (name: string) => name.trim().toLowerCase();
+  const guestNames = parsed.data.guests.filter(
+    (name, index, all) => all.findIndex((other) => guestKey(other) === guestKey(name)) === index
+  );
+
+  const item = await prisma.bucketItem.findUnique({
+    where: { id: itemId },
+    select: {
+      status: true,
+      hangouts: {
+        where: { status: { not: HangoutStatus.CANCELLED } },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: {
+          id: true,
+          description: true,
+          stops: {
+            select: { id: true, type: true, title: true, position: true },
+            orderBy: { position: "asc" },
+          },
+          attendees: {
+            select: { userId: true, status: true, user: { select: { name: true, email: true } } },
+          },
+          guests: { select: { id: true, name: true } },
+        },
+      },
+    },
+  });
+  const hangout = item?.hangouts[0];
+  if (!item || item.status !== "DONE" || !hangout) return { error: ONLY_FINISHED };
+
+  const members = await prisma.user.findMany({
+    where: { id: { in: memberIds } },
+    select: { id: true, name: true, email: true },
+  });
+  if (members.length !== memberIds.length)
+    return { error: "One of those members no longer exists." };
+
+  const name = (user: { name: string | null; email: string }) => user.name ?? user.email;
+  const shown = (stop: { type: StopType; title: string } | undefined) => stop?.title ?? "";
+  const placeStop = hangout.stops.find((stop) => stop.type !== StopType.COMMUTE);
+  const wasGoing = hangout.attendees.filter((a) => a.status === AttendanceStatus.GOING);
+  const before = {
+    place: shown(placeStop),
+    description: hangout.description ?? "",
+    with: wasGoing.map((a) => name(a.user)).join(", "),
+    guests: hangout.guests.map((guest) => guest.name).join(", "),
+  };
+  const after = {
+    place: place || before.place,
+    description,
+    with: members.map(name).join(", "),
+    guests: guestNames.join(", "),
+  };
+
+  await prisma.$transaction(async (tx) => {
+    await tx.hangout.update({
+      where: { id: hangout.id },
+      data: { description: description || null },
+    });
+
+    if (place) {
+      if (placeStop) {
+        if (placeStop.title !== place) {
+          // the old address described the old place
+          await tx.hangoutStop.update({
+            where: { id: placeStop.id },
+            data: { title: place, address: null },
+          });
+        }
+      } else {
+        await tx.hangoutStop.create({
+          data: {
+            hangoutId: hangout.id,
+            position: hangout.stops.reduce((last, stop) => Math.max(last, stop.position + 1), 0),
+            type: StopType.LOCATION,
+            title: place,
+            durationMinutes: 60,
+          },
+        });
+      }
+    }
+
+    for (const userId of memberIds) {
+      await tx.hangoutAttendee.upsert({
+        where: { hangoutId_userId: { hangoutId: hangout.id, userId } },
+        create: { hangoutId: hangout.id, userId, status: AttendanceStatus.GOING },
+        update: { status: AttendanceStatus.GOING },
+      });
+    }
+    const leaving = wasGoing.map((a) => a.userId).filter((userId) => !memberIds.includes(userId));
+    if (leaving.length > 0) {
+      await tx.hangoutAttendee.updateMany({
+        where: { hangoutId: hangout.id, userId: { in: leaving } },
+        data: { status: AttendanceStatus.NOT_GOING },
+      });
+    }
+
+    const wanted = new Set(guestNames.map(guestKey));
+    const have = new Set(hangout.guests.map((guest) => guestKey(guest.name)));
+    const drop = hangout.guests.filter((guest) => !wanted.has(guestKey(guest.name)));
+    if (drop.length > 0) {
+      await tx.hangoutGuest.deleteMany({ where: { id: { in: drop.map((guest) => guest.id) } } });
+    }
+    const fresh = guestNames.filter((guest) => !have.has(guestKey(guest)));
+    if (fresh.length > 0) {
+      await tx.hangoutGuest.createMany({
+        data: fresh.map((guest) => ({ hangoutId: hangout.id, name: guest })),
+      });
+    }
+  });
+
+  await logHangoutEvent({
+    hangoutId: hangout.id,
+    actorId: admin.id,
+    kind: "details.edited",
+    summary: "{actor} updated where the event was and who came",
+    before,
+    after,
+  });
+  await syncEventFolderName(hangout.id);
+
+  revalidateHangout(hangout.id);
+  revalidatePath("/bucket-list");
+  revalidatePath("/hub");
+  return { success: true };
+}
+
 const dayKey = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Dates must look like 2026-10-03")
