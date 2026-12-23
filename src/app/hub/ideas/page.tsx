@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Lightbulb } from "lucide-react";
 import { HubTabs } from "@/app/hub/_components/hub-tabs";
@@ -21,8 +22,15 @@ export default async function HubIdeasPage() {
       <div className="space-y-1">
         <h2 className="text-xl font-semibold tracking-tight">Ideas</h2>
         <p className="text-muted-foreground text-sm">
-          Hangout ideas proposed in Discord.
-          {isAdmin ? " Promote one to start collecting availability." : ""}
+          Older hangout ideas from Discord. New ideas from <code className="font-mono">/idea</code>{" "}
+          go on the{" "}
+          <Link
+            href="/bucket-list"
+            className="text-foreground font-medium underline underline-offset-4"
+          >
+            ST-uff bucket list
+          </Link>
+          {isAdmin ? ", where an admin turns one into a hangout." : "."}
         </p>
       </div>
       {ideas.length === 0 ? (
@@ -34,8 +42,14 @@ export default async function HubIdeasPage() {
             <div className="space-y-2">
               <h3 className="text-xl font-semibold tracking-tight">No ideas yet</h3>
               <p className="text-muted-foreground max-w-md text-sm leading-6">
-                Propose one in Discord with <code className="font-mono">/idea</code>.
-                {isAdmin ? " Promoted ideas become hangouts." : ""}
+                New ideas from <code className="font-mono">/idea</code> in Discord go on the{" "}
+                <Link
+                  href="/bucket-list"
+                  className="text-foreground font-medium underline underline-offset-4"
+                >
+                  ST-uff bucket list
+                </Link>
+                {isAdmin ? ", where an admin turns one into a hangout." : "."}
               </p>
             </div>
           </CardContent>

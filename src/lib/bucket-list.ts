@@ -8,10 +8,12 @@ import {
   noteWhere,
   type BucketItemView,
   type BucketPerson,
+  type BucketStop,
   type BucketStatus,
 } from "@/lib/bucket-list-core";
 import { listFolderPhotos } from "@/lib/drive";
 import { hangoutEnded } from "@/lib/lifecycle";
+import { scheduleStops, timeText } from "@/lib/itinerary";
 
 export * from "@/lib/bucket-list-core";
 
@@ -52,6 +54,7 @@ type ItemRow = {
   suggestedById: string | null;
   driveFolderId: string | null;
   coverFileId: string | null;
+  discordMessageUrl: string | null;
   doneAt: Date | null;
   createdAt: Date;
   suggestedBy: { name: string | null } | null;
@@ -80,6 +83,24 @@ function peopleOf(hangout: ItemRow["hangouts"][number] | null): BucketPerson[] {
   ];
 }
 
+/** The hangout's stops, commutes left out, each with its clock time when something pins the clock. */
+function stopsOf(hangout: ItemRow["hangouts"][number] | null): BucketStop[] {
+  if (!hangout) return [];
+  const { times } = scheduleStops(hangout.startSlot, hangout.stops);
+  const startDay = hangout.startSlot?.slice(0, 10) ?? null;
+  return hangout.stops.flatMap((stop, index) =>
+    stop.type === "COMMUTE"
+      ? []
+      : [
+          {
+            title: stop.title,
+            when: "at" in times[index] ? timeText(times[index], startDay) : null,
+            durationMinutes: stop.durationMinutes,
+          },
+        ]
+  );
+}
+
 function toView(row: ItemRow): BucketItemView {
   const hangout = row.hangouts[0] ?? null;
   return {
@@ -104,6 +125,8 @@ function toView(row: ItemRow): BucketItemView {
     doneAt: row.doneAt,
     createdAt: row.createdAt,
     tags: row.tags.map((tag) => tag.name),
+    discordMessageUrl: row.discordMessageUrl,
+    stops: stopsOf(hangout),
   };
 }
 
