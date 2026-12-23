@@ -64,6 +64,8 @@ const item = (over: Partial<BucketItemView> = {}): BucketItemView => ({
   tags: [],
   discordMessageUrl: null,
   stops: [],
+  hangoutCoverUrl: null,
+  hangoutSlot: null,
   ...over,
 });
 
@@ -117,6 +119,36 @@ describe("BucketItemCard", () => {
       "href",
       "/hub/hangouts/h1"
     );
+  });
+
+  it("shows the hangout's date, and its name only when it differs from the item's", () => {
+    const { rerender } = render(
+      <BucketItemCard
+        item={item({
+          title: "Lake day",
+          hangoutId: "h1",
+          hangoutTitle: "Lake day",
+          hangoutSlot: "2027-07-10T10:00",
+        })}
+        viewer={owner}
+      />
+    );
+    expect(screen.getByRole("link", { name: /Hangout:\s*Sat, Jul 10/ })).toBeInTheDocument();
+
+    rerender(
+      <BucketItemCard
+        item={item({
+          title: "Lake day",
+          hangoutId: "h1",
+          hangoutTitle: "Camping",
+          hangoutSlot: null,
+        })}
+        viewer={owner}
+      />
+    );
+    expect(
+      screen.getByRole("link", { name: /Collecting availability\s*·\s*Camping/ })
+    ).toBeInTheDocument();
   });
 
   it("opens the item modal from the title of any card, linked to a hangout or not", () => {

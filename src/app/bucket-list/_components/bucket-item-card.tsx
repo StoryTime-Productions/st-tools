@@ -32,6 +32,7 @@ import {
 import {
   canManageItem,
   seasonLabel,
+  slotDateLabel,
   statusLabel,
   type BucketItemView,
   type BucketStatus,
@@ -190,7 +191,8 @@ export function BucketItemCard({ item, viewer }: { item: BucketItemView; viewer:
           >
             <CalendarDays aria-hidden="true" className="size-4 shrink-0" />
             <span className="sr-only">Hangout: </span>
-            {item.hangoutTitle ?? "Hangout"}
+            {item.hangoutSlot ? slotDateLabel(item.hangoutSlot) : "Collecting availability"}
+            {item.hangoutTitle && item.hangoutTitle !== item.title ? ` · ${item.hangoutTitle}` : ""}
           </Link>
         ) : null}
         {season || item.tags.length > 0 ? (

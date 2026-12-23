@@ -43,6 +43,8 @@ const item: BucketItemView = {
   tags: [],
   discordMessageUrl: null,
   stops: [],
+  hangoutCoverUrl: null,
+  hangoutSlot: null,
 };
 
 const entry = (over: Partial<TimelineEntryView>): TimelineEntryView => ({

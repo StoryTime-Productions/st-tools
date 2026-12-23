@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { MapPin } from "lucide-react";
+import { ProjectCover } from "@/app/hub/_components/project-cover";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Card } from "@/components/ui/card";
 import type { BucketItemView } from "@/lib/bucket-list-core";
@@ -100,6 +101,8 @@ export function DoneCard({
   href: string | null;
   actions?: ReactNode;
 }) {
+  // the hangout's cover image hangs over the bottom edge of the photo; with none, nothing changes
+  const logo = item.hangoutId !== null ? item.hangoutCoverUrl : null;
   const title = (
     <span className="line-clamp-2 break-words" title={item.title}>
       {item.title}
@@ -107,8 +110,17 @@ export function DoneCard({
   );
   return (
     <Card className="has-[a:focus-visible]:ring-ring has-[a:focus-visible]:ring-offset-background relative gap-0 rounded-3xl py-0 transition-shadow hover:shadow-md has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-offset-2">
-      <Cover item={item} />
-      <div className="space-y-2 p-4">
+      <div className="relative">
+        <Cover item={item} />
+        {logo ? (
+          <ProjectCover
+            title={item.title}
+            coverImageUrl={logo}
+            className="ring-card absolute -bottom-6 left-4 size-12 rounded-2xl ring-4"
+          />
+        ) : null}
+      </div>
+      <div className={cn("space-y-2 p-4", logo && "pt-8")}>
         <h3 className="text-base font-semibold">
           {href ? (
             <Link
