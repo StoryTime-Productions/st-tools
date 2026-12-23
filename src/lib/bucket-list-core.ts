@@ -73,6 +73,10 @@ export interface BucketItemView {
   discordMessageUrl: string | null;
   /** The hangout's stops in order, commutes left out. */
   stops: BucketStop[];
+  /** The hangout's cover image (its logo); null when it has none or the item has no hangout. */
+  hangoutCoverUrl: string | null;
+  /** The hangout's start (`YYYY-MM-DDTHH:mm`); null without a date or a hangout. */
+  hangoutSlot: string | null;
 }
 
 const NOTE_META_LINE = /^\s*(where|with):/i;

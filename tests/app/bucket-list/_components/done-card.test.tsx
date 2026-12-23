@@ -27,6 +27,8 @@ const item = (over: Partial<BucketItemView> = {}): BucketItemView => ({
   tags: [],
   discordMessageUrl: null,
   stops: [],
+  hangoutCoverUrl: null,
+  hangoutSlot: null,
   ...over,
 });
 
@@ -100,6 +102,16 @@ describe("DoneCard", () => {
       "src",
       "/api/bucket-list/photos/pin?size=thumb"
     );
+  });
+
+  it("hangs the hangout's cover image over the photo only when it has one", () => {
+    const { container, rerender } = render(
+      <DoneCard item={item({ hangoutId: "h1", hangoutCoverUrl: "/cover.png" })} href="/x" />
+    );
+    expect(container.querySelector('img[src="/cover.png"]')).not.toBeNull();
+
+    rerender(<DoneCard item={item({ hangoutId: "h1" })} href="/x" />);
+    expect(container.querySelector('img[src="/cover.png"]')).toBeNull();
   });
 
   it("is the slim strip from the first paint when there is nothing to show", () => {

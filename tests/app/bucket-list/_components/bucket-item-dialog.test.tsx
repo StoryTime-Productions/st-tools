@@ -57,6 +57,8 @@ const existing = (over: Partial<BucketItemView> = {}): BucketItemView => ({
   tags: ["outdoors"],
   discordMessageUrl: null,
   stops: [],
+  hangoutCoverUrl: null,
+  hangoutSlot: null,
   ...over,
 });
 
