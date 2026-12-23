@@ -8,7 +8,6 @@ import {
   CalendarPlus,
   CheckCircle2,
   Circle,
-  History,
   MoreHorizontal,
   Pencil,
   Sun,
@@ -71,12 +70,18 @@ export function BucketItemCard({ item, viewer }: { item: BucketItemView; viewer:
   }
 
   async function handleDelete() {
-    const confirmed = await confirm(`"${item.title}" will be deleted. This can't be undone.`, {
-      title: "Delete this item?",
-      confirmLabel: "Delete",
-      destructive: true,
-      returnFocusTo: () => menuButton.current,
-    });
+    const withHangout = item.hangoutId
+      ? ", along with its hangout and everything on it (availability, rides, costs, timeline). The photo folder in Google Drive is kept"
+      : "";
+    const confirmed = await confirm(
+      `"${item.title}" will be deleted${withHangout}. This can't be undone.`,
+      {
+        title: "Delete this item?",
+        confirmLabel: "Delete",
+        destructive: true,
+        returnFocusTo: () => menuButton.current,
+      }
+    );
     if (!confirmed) return;
     startTransition(async () => {
       const result = await deleteBucketItemAction(item.id);
@@ -153,7 +158,7 @@ export function BucketItemCard({ item, viewer }: { item: BucketItemView; viewer:
   }
 
   return (
-    <article className="border-border/70 bg-background/85 flex items-start gap-1 rounded-3xl border p-3 pr-2">
+    <article className="border-border/70 bg-background/85 relative flex items-start gap-1 rounded-3xl border p-3 pr-2">
       <div
         className={cn(
           "flex size-11 shrink-0 items-center justify-center sm:size-9",
@@ -165,28 +170,27 @@ export function BucketItemCard({ item, viewer }: { item: BucketItemView; viewer:
       </div>
 
       <div className="min-w-0 flex-1 space-y-2 py-1.5">
-        <h3 className="font-medium break-words">{item.title}</h3>
+        <h3 className="font-medium break-words">
+          <Link
+            href={`/bucket-list?item=${item.id}`}
+            scroll={false}
+            data-item-link={item.id}
+            className="focus-visible:ring-ring/50 -mx-1 rounded-md px-1 underline-offset-4 outline-none after:absolute after:inset-0 after:rounded-3xl hover:underline focus-visible:ring-[3px]"
+          >
+            {item.title}
+          </Link>
+        </h3>
         {item.notes ? (
           <p className="text-sm leading-6 break-words whitespace-pre-line">{item.notes}</p>
         ) : null}
         {item.hangoutId ? (
           <Link
             href={`/hub/hangouts/${item.hangoutId}`}
-            className="hover:bg-accent focus-visible:ring-ring/50 -ml-2 flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-medium break-words underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] md:min-h-0 md:py-0.5"
+            className="hover:bg-accent focus-visible:ring-ring/50 relative z-10 -ml-2 flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-medium break-words underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] md:min-h-0 md:py-0.5"
           >
             <CalendarDays aria-hidden="true" className="size-4 shrink-0" />
             <span className="sr-only">Hangout: </span>
             {item.hangoutTitle ?? "Hangout"}
-          </Link>
-        ) : null}
-        {item.hangoutId ? (
-          <Link
-            href={`/bucket-list?item=${item.id}`}
-            scroll={false}
-            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 -ml-2 inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm underline-offset-4 outline-none hover:underline focus-visible:ring-[3px] md:min-h-0 md:py-0.5"
-          >
-            <History aria-hidden="true" className="size-4 shrink-0" />
-            Timeline
           </Link>
         ) : null}
         {season || item.tags.length > 0 ? (
@@ -215,7 +219,7 @@ export function BucketItemCard({ item, viewer }: { item: BucketItemView; viewer:
         </p>
       </div>
 
-      {menu}
+      <div className="relative z-10">{menu}</div>
       {confirmDialog}
     </article>
   );

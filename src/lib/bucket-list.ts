@@ -1,17 +1,19 @@
 import type { HangoutStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
-  disambiguate,
   groupByStatus,
-  seasonLabel,
   noteProse,
   noteWhere,
+  doneDay,
+  seasonOfDay,
   type BucketItemView,
   type BucketPerson,
+  type BucketStop,
   type BucketStatus,
 } from "@/lib/bucket-list-core";
 import { listFolderPhotos } from "@/lib/drive";
 import { hangoutEnded } from "@/lib/lifecycle";
+import { scheduleStops, timeText } from "@/lib/itinerary";
 
 export * from "@/lib/bucket-list-core";
 
@@ -52,6 +54,7 @@ type ItemRow = {
   suggestedById: string | null;
   driveFolderId: string | null;
   coverFileId: string | null;
+  discordMessageUrl: string | null;
   doneAt: Date | null;
   createdAt: Date;
   suggestedBy: { name: string | null } | null;
@@ -80,15 +83,36 @@ function peopleOf(hangout: ItemRow["hangouts"][number] | null): BucketPerson[] {
   ];
 }
 
+/** The hangout's stops, commutes left out, each with its clock time when something pins the clock. */
+function stopsOf(hangout: ItemRow["hangouts"][number] | null): BucketStop[] {
+  if (!hangout) return [];
+  const { times } = scheduleStops(hangout.startSlot, hangout.stops);
+  const startDay = hangout.startSlot?.slice(0, 10) ?? null;
+  return hangout.stops.flatMap((stop, index) =>
+    stop.type === "COMMUTE"
+      ? []
+      : [
+          {
+            title: stop.title,
+            when: "at" in times[index] ? timeText(times[index], startDay) : null,
+            durationMinutes: stop.durationMinutes,
+          },
+        ]
+  );
+}
+
 function toView(row: ItemRow): BucketItemView {
   const hangout = row.hangouts[0] ?? null;
+  // a Done item's season and year are not chosen: they follow the day the hangout happened
+  const day = row.status === "DONE" ? doneDay(hangout?.startSlot ?? null, row.doneAt) : null;
+  const auto = day ? seasonOfDay(day) : null;
   return {
     id: row.id,
     title: row.title,
     notes: row.notes,
     status: row.status,
-    season: row.season,
-    seasonYear: row.seasonYear,
+    season: auto?.season ?? row.season,
+    seasonYear: auto?.seasonYear ?? row.seasonYear,
     suggestedById: row.suggestedById,
     suggestedByName: row.suggestedBy?.name ?? null,
     hangoutId: hangout?.id ?? null,
@@ -104,6 +128,8 @@ function toView(row: ItemRow): BucketItemView {
     doneAt: row.doneAt,
     createdAt: row.createdAt,
     tags: row.tags.map((tag) => tag.name),
+    discordMessageUrl: row.discordMessageUrl,
+    stops: stopsOf(hangout),
   };
 }
 
@@ -134,32 +160,6 @@ export async function withPhotoCovers(
 export async function getBucketItem(id: string) {
   const row = await prisma.bucketItem.findUnique({ where: { id }, include: itemInclude });
   return row ? toView(row) : null;
-}
-
-/** To do items an admin can plan a hangout from, for the create dialog. */
-export async function getPlannableItems() {
-  const rows = await prisma.bucketItem.findMany({
-    where: { status: "TODO" },
-    select: {
-      id: true,
-      title: true,
-      notes: true,
-      season: true,
-      seasonYear: true,
-      suggestedBy: { select: { name: true } },
-    },
-    orderBy: [{ title: "asc" }, { createdAt: "asc" }],
-  });
-  return disambiguate(
-    rows.map((row) => ({
-      id: row.id,
-      title: row.title,
-      notes: row.notes,
-      detail: [seasonLabel(row.season, row.seasonYear), `by ${row.suggestedBy?.name ?? "someone"}`]
-        .filter(Boolean)
-        .join(" · "),
-    }))
-  );
 }
 
 /** The item a hangout belongs to, for the hangout page. */

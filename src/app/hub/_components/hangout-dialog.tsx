@@ -220,7 +220,7 @@ export function HangoutDialog({
           </div>
 
           {!hangout && items.length > 0 && !itemId ? (
-            <p className="text-muted-foreground text-sm">Pick an item to continue.</p>
+            <p className="text-muted-foreground pb-8 text-sm">Pick an item to continue.</p>
           ) : null}
 
           <DialogFooter

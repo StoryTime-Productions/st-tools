@@ -1,5 +1,5 @@
 import type { BucketSeason } from "@prisma/client";
-import { normalizeNotes, normalizeTitle } from "./bucket-list-core";
+import { normalizeNotes, normalizeTitle, seasonOfDay } from "./bucket-list-core";
 
 export interface EventFolder {
   title: string;
@@ -80,16 +80,7 @@ export function parseDescription(text: string | null | undefined): EventDescript
 
 /** Meteorological seasons; December counts toward the winter of its own year. */
 export function seasonOf(date: Date): { season: BucketSeason; seasonYear: number } {
-  const month = date.getUTCMonth();
-  const season: BucketSeason =
-    month >= 2 && month <= 4
-      ? "SPRING"
-      : month >= 5 && month <= 7
-        ? "SUMMER"
-        : month >= 8 && month <= 10
-          ? "FALL"
-          : "WINTER";
-  return { season, seasonYear: date.getUTCFullYear() };
+  return seasonOfDay(date.toISOString().slice(0, 10));
 }
 
 /** The notes a backfilled item gets: where it was, who was there and a line about the day, when known. */

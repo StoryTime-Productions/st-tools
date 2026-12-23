@@ -2,7 +2,6 @@
 
 import { useRef, useState } from "react";
 import { MoreHorizontal, Settings2 } from "lucide-react";
-import { HangoutDialog, type PlannableItem } from "@/app/hub/_components/hangout-dialog";
 import { ManageInitiativesDialog } from "@/app/hub/_components/manage-initiatives-dialog";
 import { NewProjectDialog } from "@/app/hub/_components/new-project-dialog";
 import { Button } from "@/components/ui/button";
@@ -15,26 +14,18 @@ import {
 import type { InitiativeOption } from "@/lib/hub";
 
 /**
- * The admin row above the overview. On phones the two creates stay visible and the rarely used
- * "Manage initiatives" moves into a menu; from md up it is a plain button between them. Both entry
- * points open the one dialog, which lives out here so it survives the menu closing.
+ * The admin row above the overview. Hangouts are not made here: they start from a To do item on the
+ * bucket list. On phones "New project" stays visible and the rarely used "Manage initiatives" moves
+ * into a menu; from md up it is a plain button. Both entry points open the one dialog, which lives
+ * out here so it survives the menu closing.
  */
-export function HubAdminActions({
-  initiatives,
-  items,
-}: {
-  initiatives: InitiativeOption[];
-  items: PlannableItem[];
-}) {
+export function HubAdminActions({ initiatives }: { initiatives: InitiativeOption[] }) {
   const [initiativesOpen, setInitiativesOpen] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
   const moreTrigger = useRef<HTMLButtonElement>(null);
 
   return (
     <div className="flex items-center gap-2 md:flex-wrap md:justify-end">
-      <div className="max-md:flex-1 max-md:[&_button]:w-full">
-        <HangoutDialog items={items} />
-      </div>
       <Button
         type="button"
         variant="outline"

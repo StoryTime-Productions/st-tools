@@ -68,7 +68,6 @@ async function loadHub() {
   const hangouts = {
     getHangoutSummaries: vi.fn().mockResolvedValue([]),
     getHangoutDetail: vi.fn().mockResolvedValue(HANGOUT),
-    getOpenIdeas: vi.fn().mockResolvedValue([]),
     getAvailabilityResponses: vi.fn().mockResolvedValue([{ userId: "u1", name: "Ann", slots: [] }]),
     getMemberOptions: vi.fn().mockResolvedValue([{ id: "u1", name: "Ann" }]),
     getCalendarHangouts: vi.fn().mockResolvedValue([{ id: "h1" }, { id: "h2" }]),
@@ -84,7 +83,6 @@ async function loadHub() {
   vi.doMock("@/lib/hangouts", () => hangouts);
   const bucket = {
     getBucketItemForHangout: vi.fn().mockResolvedValue(null),
-    getPlannableItems: vi.fn().mockResolvedValue([{ id: "b1", title: "Camping" }]),
   };
   vi.doMock("@/lib/bucket-list", () => bucket);
   vi.doMock("@/app/hub/hangouts/[hangoutId]/_components/bucket-link", () => ({
@@ -236,9 +234,6 @@ async function loadHub() {
     ),
     LockedIn: ({ startSlot }: { startSlot: string }) => <p data-testid="locked-in">{startSlot}</p>,
     ReopenAvailability: () => <button type="button">Reopen availability</button>,
-  }));
-  vi.doMock("@/app/hub/ideas/_components/idea-actions", () => ({
-    IdeaActions: ({ title }: { title: string }) => <button type="button">Promote {title}</button>,
   }));
   vi.doMock("@/app/hub/calendar/_components/hub-calendar", () => ({
     HubCalendar: ({
@@ -448,17 +443,18 @@ describe("hub pages", () => {
     expect(screen.getByRole("link", { name: /Undated/ })).not.toHaveTextContent("Due");
   });
 
-  it("passes hangouts to the overview and offers admins every create button", async () => {
+  it("passes hangouts to the overview and offers admins the project create only", async () => {
     const { HubPage, getCurrentUser, hangouts } = await loadHub();
     getCurrentUser.mockResolvedValue(admin);
 
     const { unmount } = render(await HubPage());
-    expect(screen.getByText(/Create the first hangout or project/)).toBeInTheDocument();
+    expect(screen.getByText(/Plan a hangout from a bucket-list item/)).toBeInTheDocument();
     unmount();
 
     hangouts.getHangoutSummaries.mockResolvedValue([HANGOUT]);
     render(await HubPage());
-    expect(screen.getByRole("button", { name: "New hangout" })).toBeInTheDocument();
+    // hangouts are made from a bucket-list item, so the Hub offers no create-hangout button
+    expect(screen.queryByRole("button", { name: /new hangout/i })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "New project" })).toBeInTheDocument();
     expect(screen.getByTestId("overview")).toHaveTextContent("Beach day");
   });
@@ -543,52 +539,11 @@ describe("hub pages", () => {
     expect(screen.getByTestId("costs")).toHaveTextContent("1 0 1 scheduled read-only");
   });
 
-  it("lists open ideas with admin actions and marks promoted hangouts", async () => {
-    const { IdeasPage, HangoutPage, getCurrentUser, hangouts } = await loadHub();
-
-    getCurrentUser.mockResolvedValue(null);
-    await expect(IdeasPage()).rejects.toThrow("REDIRECT");
-
+  it("sends the retired Ideas route to the bucket list and keeps the idea credit on a hangout", async () => {
+    const { IdeasPage, HangoutPage, getCurrentUser, hangouts, redirect } = await loadHub();
     getCurrentUser.mockResolvedValue(member);
-    const empty = render(await IdeasPage());
-    expect(screen.getByRole("heading", { level: 3, name: "No ideas yet" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: "Ideas" })).toBeInTheDocument();
-    expect(screen.getByText("/idea")).toBeInTheDocument();
-    expect(screen.queryByText(/Promoted ideas become hangouts/)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ideas" })).toHaveAttribute("aria-current", "page");
-    expect(screen.queryByText(/Promote one/)).not.toBeInTheDocument();
-    empty.unmount();
-
-    hangouts.getOpenIdeas.mockResolvedValue([
-      {
-        id: "i1",
-        title: "Karaoke",
-        details: "Friday night?",
-        createdAt: new Date("2026-09-28T16:00:00Z"),
-        proposerName: "Sam Lee",
-        proposerAvatarUrl: null,
-      },
-      {
-        id: "i2",
-        title: "Hike",
-        details: null,
-        createdAt: new Date("2026-09-27T16:00:00Z"),
-        proposerName: "kai",
-        proposerAvatarUrl: "https://a/kai.png",
-      },
-    ]);
-    const members = render(await IdeasPage());
-    expect(screen.getByRole("heading", { name: "Karaoke" })).toBeInTheDocument();
-    expect(screen.getByText("Friday night?")).toBeInTheDocument();
-    expect(screen.getByText(/Sam Lee · Sep 28/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Promote/ })).not.toBeInTheDocument();
-    members.unmount();
-
-    getCurrentUser.mockResolvedValue(admin);
-    const admins = render(await IdeasPage());
-    expect(screen.getByText(/Promote one to start collecting availability/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Promote Hike" })).toBeInTheDocument();
-    admins.unmount();
+    expect(() => IdeasPage()).toThrow("REDIRECT");
+    expect(redirect).toHaveBeenCalledWith("/bucket-list");
 
     hangouts.getHangoutDetail.mockResolvedValueOnce({ ...HANGOUT, proposerName: "Sam Lee" });
     render(await HangoutPage({ params: Promise.resolve({ hangoutId: "h1" }) }));

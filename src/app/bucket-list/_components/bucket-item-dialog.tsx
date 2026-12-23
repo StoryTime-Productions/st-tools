@@ -23,7 +23,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { DRIVE_FOLDER_ERROR } from "@/lib/drive-core";
 import { Textarea } from "@/components/ui/textarea";
 import {
   MAX_BUCKET_NOTES,
@@ -70,11 +69,11 @@ export function BucketItemDialog({
   const [year, setYear] = useState(item?.seasonYear ? String(item.seasonYear) : "");
   const [tags, setTags] = useState<string[]>(item?.tags ?? []);
   const [newTag, setNewTag] = useState("");
-  const [folder, setFolder] = useState(item?.driveFolderId ?? "");
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const tagInput = useRef<HTMLInputElement>(null);
-  const folderInvalid = error === DRIVE_FOLDER_ERROR;
+  // a Done item's season and year follow the day it happened, and its photos folder is the app's
+  const done = item?.status === "DONE";
 
   function handleOpenChange(next: boolean) {
     if (isPending) return;
@@ -85,7 +84,6 @@ export function BucketItemDialog({
       setYear(item?.seasonYear ? String(item.seasonYear) : "");
       setTags(item?.tags ?? []);
       setNewTag("");
-      setFolder(item?.driveFolderId ?? "");
       setError(null);
     }
     setInnerOpen(next);
@@ -115,10 +113,8 @@ export function BucketItemDialog({
         id: item?.id,
         title,
         notes,
-        season: hasSeason ? season : null,
-        seasonYear: hasSeason && year.trim() !== "" ? Number(year) : null,
-        // the photos folder is only offered when editing
-        ...(item ? { driveFolder: folder } : {}),
+        season: !done && hasSeason ? season : null,
+        seasonYear: !done && hasSeason && year.trim() !== "" ? Number(year) : null,
         tags: finalTags,
       });
       if ("error" in result) {
@@ -148,7 +144,7 @@ export function BucketItemDialog({
           <DialogDescription>
             {item
               ? "Only you and admins can change this item."
-              : "Anyone in the group can add one. Link a hangout later to move it to In plan."}
+              : "Anyone in the group can add one. An admin turns it into a hangout."}
           </DialogDescription>
         </DialogHeader>
 
@@ -177,44 +173,50 @@ export function BucketItemDialog({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-2">
-              <Label htmlFor={`${ids}-season`}>Season (optional)</Label>
-              <Select
-                value={season}
-                onValueChange={(next) => {
-                  setSeason(next);
-                  if (next === NO_SEASON) setYear("");
-                }}
-              >
-                <SelectTrigger id={`${ids}-season`} className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NO_SEASON}>No season</SelectItem>
-                  {SEASON_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+          {done ? (
+            <p className="text-muted-foreground text-sm">
+              The season and the photos folder are set by the app from when the hangout happened.
+            </p>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label htmlFor={`${ids}-season`}>Season (optional)</Label>
+                <Select
+                  value={season}
+                  onValueChange={(next) => {
+                    setSeason(next);
+                    if (next === NO_SEASON) setYear("");
+                  }}
+                >
+                  <SelectTrigger id={`${ids}-season`} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_SEASON}>No season</SelectItem>
+                    {SEASON_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor={`${ids}-year`}>Year (optional)</Label>
+                <Input
+                  id={`${ids}-year`}
+                  type="number"
+                  inputMode="numeric"
+                  min={MIN_SEASON_YEAR}
+                  max={MAX_SEASON_YEAR}
+                  value={year}
+                  onChange={(event) => setYear(event.target.value)}
+                  disabled={season === NO_SEASON}
+                  placeholder={season === NO_SEASON ? "Pick a season" : "2027"}
+                />
+              </div>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor={`${ids}-year`}>Year (optional)</Label>
-              <Input
-                id={`${ids}-year`}
-                type="number"
-                inputMode="numeric"
-                min={MIN_SEASON_YEAR}
-                max={MAX_SEASON_YEAR}
-                value={year}
-                onChange={(event) => setYear(event.target.value)}
-                disabled={season === NO_SEASON}
-                placeholder={season === NO_SEASON ? "Pick a season" : "2027"}
-              />
-            </div>
-          </div>
+          )}
 
           <fieldset className="space-y-2">
             <legend className="text-sm leading-none font-medium">Tags (optional)</legend>
@@ -258,27 +260,6 @@ export function BucketItemDialog({
               </ul>
             ) : null}
           </fieldset>
-
-          {item ? (
-            <div className="space-y-2">
-              <Label htmlFor={`${ids}-folder`}>Photos folder (optional)</Label>
-              <Input
-                id={`${ids}-folder`}
-                value={folder}
-                onChange={(event) => setFolder(event.target.value)}
-                placeholder="Paste the Google Drive folder link"
-                autoComplete="off"
-                aria-invalid={folderInvalid}
-                aria-describedby={
-                  folderInvalid ? `${ids}-folder-help ${ids}-error` : `${ids}-folder-help`
-                }
-              />
-              <p id={`${ids}-folder-help`} className="text-muted-foreground text-xs">
-                Shown as a gallery once the item is Done. Share the folder with the St-tools service
-                account first.
-              </p>
-            </div>
-          ) : null}
 
           {error ? (
             <p

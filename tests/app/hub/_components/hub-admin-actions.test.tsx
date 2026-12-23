@@ -2,9 +2,6 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { HubAdminActions } from "@/app/hub/_components/hub-admin-actions";
 
-vi.mock("@/app/hub/_components/hangout-dialog", () => ({
-  HangoutDialog: () => <button type="button">New hangout</button>,
-}));
 vi.mock("@/app/hub/_components/new-project-dialog", () => ({
   NewProjectDialog: () => <button type="button">New project</button>,
 }));
@@ -44,17 +41,18 @@ beforeAll(() => {
 });
 
 describe("HubAdminActions", () => {
-  it("shows both creates, the desktop manage button and the phone menu trigger", () => {
-    render(<HubAdminActions initiatives={[]} items={[]} />);
+  it("shows the project create, the desktop manage button and the phone menu trigger, but no hangout create", () => {
+    render(<HubAdminActions initiatives={[]} />);
 
-    expect(screen.getByRole("button", { name: "New hangout" })).toBeInTheDocument();
+    // hangouts start from a To do item on the bucket list, not from the Hub
+    expect(screen.queryByRole("button", { name: /new hangout/i })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "New project" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Manage initiatives" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "More admin actions" })).toBeInTheDocument();
   });
 
   it("opens the initiatives dialog from the desktop button and returns focus to it", async () => {
-    render(<HubAdminActions initiatives={[]} items={[]} />);
+    render(<HubAdminActions initiatives={[]} />);
     const manage = screen.getByRole("button", { name: "Manage initiatives" });
 
     manage.focus();
@@ -65,7 +63,7 @@ describe("HubAdminActions", () => {
   });
 
   it("opens the initiatives dialog from the phone menu and returns focus to its trigger", async () => {
-    render(<HubAdminActions initiatives={[]} items={[]} />);
+    render(<HubAdminActions initiatives={[]} />);
     const more = screen.getByRole("button", { name: "More admin actions" });
 
     fireEvent.keyDown(more, { key: "Enter" });

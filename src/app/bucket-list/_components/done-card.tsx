@@ -58,7 +58,7 @@ function AvatarStack({ item }: { item: BucketItemView }) {
       : `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`
   }`;
   return (
-    <div role="img" aria-label={label} className="flex items-center -space-x-2">
+    <div role="img" aria-label={label} className="flex items-center -space-x-1.5">
       {shown.map((person) => (
         <Avatar key={person.name} aria-hidden="true" className="ring-card size-7 ring-2">
           {person.avatarUrl ? <AvatarImage src={person.avatarUrl} alt="" /> : null}
@@ -67,7 +67,7 @@ function AvatarStack({ item }: { item: BucketItemView }) {
               "text-[10px]",
               person.member
                 ? "bg-primary text-primary-foreground font-semibold"
-                : "bg-muted text-muted-foreground border"
+                : "bg-card text-foreground border-foreground/40 border border-dashed"
             )}
           >
             {projectInitials(person.name)}
