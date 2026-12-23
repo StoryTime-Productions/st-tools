@@ -30,7 +30,12 @@ const item = (over: Partial<BucketItemView> = {}): BucketItemView => ({
   ...over,
 });
 
-const person = (name: string, member = false) => ({ name, avatarUrl: null, member });
+const person = (name: string, member = false) => ({
+  id: member ? `m-${name}` : null,
+  name,
+  avatarUrl: null,
+  member,
+});
 
 describe("DoneCard", () => {
   it("shows the title as the card's link, the date, place and description", () => {
