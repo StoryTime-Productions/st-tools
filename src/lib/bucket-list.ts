@@ -36,7 +36,7 @@ const itemInclude = {
       },
       attendees: {
         where: { status: "GOING" as const },
-        select: { user: { select: { name: true, email: true, avatarUrl: true } } },
+        select: { user: { select: { id: true, name: true, email: true, avatarUrl: true } } },
       },
       guests: { select: { name: true }, orderBy: { createdAt: "asc" as const } },
     },
@@ -65,7 +65,9 @@ type ItemRow = {
     status: HangoutStatus;
     startSlot: string | null;
     stops: { durationMinutes: number; arriveBy: string | null; type: string; title: string }[];
-    attendees: { user: { name: string | null; email: string; avatarUrl: string | null } }[];
+    attendees: {
+      user: { id: string; name: string | null; email: string; avatarUrl: string | null };
+    }[];
     guests: { name: string }[];
   }[];
   tags: { name: string }[];
@@ -75,11 +77,17 @@ function peopleOf(hangout: ItemRow["hangouts"][number] | null): BucketPerson[] {
   if (!hangout) return [];
   return [
     ...hangout.attendees.map(({ user }) => ({
+      id: user.id,
       name: user.name ?? user.email.split("@")[0],
       avatarUrl: user.avatarUrl,
       member: true,
     })),
-    ...hangout.guests.map((guest) => ({ name: guest.name, avatarUrl: null, member: false })),
+    ...hangout.guests.map((guest) => ({
+      id: null,
+      name: guest.name,
+      avatarUrl: null,
+      member: false,
+    })),
   ];
 }
 

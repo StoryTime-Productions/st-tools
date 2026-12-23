@@ -49,7 +49,12 @@ export function BucketListView({
   grouped: Record<BucketStatus, BucketItemView[]>;
   viewer: BucketViewer;
   /** The item named by `?item=` and its timeline; null when no item is open. */
-  modal?: { item: BucketItemView; timeline: TimelineEntryView[] } | null;
+  modal?: {
+    item: BucketItemView;
+    timeline: TimelineEntryView[];
+    /** Set only for an admin looking at a finished event: who they can tick as having come. */
+    members?: { id: string; name: string }[] | null;
+  } | null;
   /** `?item=` names no item on the list. */
   missingItem?: boolean;
 }) {
@@ -107,7 +112,13 @@ export function BucketListView({
           ))}
         </div>
       )}
-      {modal ? <ItemModal item={modal.item} timeline={modal.timeline} /> : null}
+      {modal ? (
+        <ItemModal
+          item={modal.item}
+          timeline={modal.timeline}
+          editorMembers={modal.members ?? null}
+        />
+      ) : null}
       {missingItem ? <MissingItemModal /> : null}
     </div>
   );
