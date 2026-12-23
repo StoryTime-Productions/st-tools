@@ -24,6 +24,7 @@ const ACTIONS = {
     "setAttendanceAction",
     "setAvailabilitySetupAction",
     "updateHangoutAction",
+    "updatePastEventAction",
     "updateStopAction",
   ],
   "@/app/actions/carpools": [
@@ -387,6 +388,37 @@ describe("admin operations", () => {
 
     mod.prisma.hangout.findUnique.mockResolvedValue(null);
     await expect(mod.run("hangout.get", { hangoutId: HID })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("fixes up a finished event, resolving the members it names", async () => {
+    const mod = await load();
+    mod.actions.updatePastEventAction.mockResolvedValue({ success: true });
+
+    await mod.run("event.update", {
+      hangoutId: HID,
+      startTime: "21:25",
+      minutes: 155,
+      members: [{ person: "Sam Member", note: "Drove" }, { person: "Alex Admin" }],
+      guests: [{ name: "Tracey", note: "Walked" }],
+    });
+    expect(mod.actions.updatePastEventAction).toHaveBeenCalledWith({
+      hangoutId: HID,
+      startTime: "21:25",
+      minutes: 155,
+      members: [
+        { userId: "u-member", note: "Drove" },
+        { userId: "u-admin", note: undefined },
+      ],
+      guests: [{ name: "Tracey", note: "Walked" }],
+    });
+
+    // an absent list is left alone, not sent as empty
+    await mod.run("event.update", { hangoutId: HID, place: "Cinema" });
+    expect(mod.actions.updatePastEventAction).toHaveBeenLastCalledWith({
+      hangoutId: HID,
+      place: "Cinema",
+      members: undefined,
+    });
   });
 
   it("creates and updates a hangout as the admin, with nulls for blanks", async () => {

@@ -55,9 +55,9 @@ const base = {
     attendee("zed", "Zed", "NOT_GOING"),
   ],
   guests: [
-    { id: "g1", name: "Theo", plusOneOfId: "ines", carId: "car1" },
-    { id: "g2", name: "Sam", plusOneOfId: "dev", carId: null },
-    { id: "g3", name: "Pat", plusOneOfId: null, carId: null },
+    { id: "g1", name: "Theo", plusOneOfId: "ines", carId: "car1", commute: null },
+    { id: "g2", name: "Sam", plusOneOfId: "dev", carId: null, commute: null },
+    { id: "g3", name: "Pat", plusOneOfId: null, carId: null, commute: "Walked there" },
   ],
   cars: [car({ riders: [{ ...person("dev", "Dev"), atCommonPoint: false }] })],
   transit: [transit("dev", "DROPOFF"), transit("ines", "PICKUP")],
@@ -91,16 +91,16 @@ describe("whoCame", () => {
 
   it("puts each guest under the member who brought them, with the car they rode in", () => {
     const { rows, otherGuests } = whoCame(base);
-    expect(rows[2].guests).toEqual([{ id: "g1", name: "Theo", rodeWith: "Maya" }]);
-    expect(rows[1].guests).toEqual([{ id: "g2", name: "Sam", rodeWith: null }]);
-    expect(otherGuests).toEqual([{ id: "g3", name: "Pat", rodeWith: null }]);
+    expect(rows[2].guests).toEqual([{ id: "g1", name: "Theo", rodeWith: "Maya", note: null }]);
+    expect(rows[1].guests).toEqual([{ id: "g2", name: "Sam", rodeWith: null, note: null }]);
+    expect(otherGuests).toEqual([{ id: "g3", name: "Pat", rodeWith: null, note: "Walked there" }]);
   });
 
   it("lists a guest whose member did not go among the others", () => {
     const { otherGuests } = whoCame({
       ...base,
-      guests: [{ id: "g4", name: "Kit", plusOneOfId: "zed", carId: null }],
+      guests: [{ id: "g4", name: "Kit", plusOneOfId: "zed", carId: null, commute: null }],
     });
-    expect(otherGuests).toEqual([{ id: "g4", name: "Kit", rodeWith: null }]);
+    expect(otherGuests).toEqual([{ id: "g4", name: "Kit", rodeWith: null, note: null }]);
   });
 });
