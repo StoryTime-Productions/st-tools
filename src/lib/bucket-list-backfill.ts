@@ -104,20 +104,63 @@ export interface PersonMatch {
   userName: string | null;
   /** More than one member has this name, so nobody is picked and the name stays a guest. */
   ambiguous: boolean;
+  /** Set when an `--alias` chose the member, not the display name. */
+  viaAlias?: boolean;
 }
 
 const sameName = (a: string, b: string) =>
   a.trim().replace(/\s+/g, " ").toLowerCase() === b.trim().replace(/\s+/g, " ").toLowerCase();
 
+const nameKey = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
+
+/**
+ * Reads `--alias` values (`"Name=member email"`) into a map from the name as written in a
+ * description to the member's email: for people whose display name on the site is a handle.
+ */
+export function parseAliases(values: string[]) {
+  const aliases = new Map<string, string>();
+  for (const value of values) {
+    const at = value.indexOf("=");
+    const name = at > 0 ? value.slice(0, at) : "";
+    const email =
+      at > 0
+        ? value
+            .slice(at + 1)
+            .trim()
+            .toLowerCase()
+        : "";
+    if (!name.trim() || !email.includes("@")) {
+      throw new Error(`--alias needs "Name=member email", got "${value}"`);
+    }
+    aliases.set(nameKey(name), email);
+  }
+  return aliases;
+}
+
 /**
  * Matches names from a description to members by display name: case-insensitive, otherwise exact,
- * and never a guess. A name that fits two members, or none, stays a guest.
+ * and never a guess. A name that fits two members, or none, stays a guest. An alias (name to member
+ * email) is an explicit instruction and wins over the display name.
  */
 export function matchPeople(
   names: string[],
-  users: { id: string; name: string | null }[]
+  users: { id: string; name: string | null; email?: string }[],
+  aliases: Map<string, string> = new Map()
 ): PersonMatch[] {
   return names.map((name) => {
+    const aliasEmail = aliases.get(nameKey(name));
+    const aliased = aliasEmail
+      ? users.find((user) => user.email?.toLowerCase() === aliasEmail)
+      : undefined;
+    if (aliased) {
+      return {
+        name,
+        userId: aliased.id,
+        userName: aliased.name ?? aliased.email ?? null,
+        ambiguous: false,
+        viaAlias: true,
+      };
+    }
     const hits = users.filter((user) => user.name !== null && sameName(user.name, name));
     const [only] = hits;
     return hits.length === 1
