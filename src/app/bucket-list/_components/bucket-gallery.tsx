@@ -27,7 +27,16 @@ const photoUrl = (id: string, size: "thumb" | "full") =>
   `/api/bucket-list/photos/${id}?size=${size}`;
 
 /** A Done item's Drive photos: a toggle, a thumbnail grid, and a lightbox. Loads only when opened. */
-export function BucketGallery({ itemId, itemTitle }: { itemId: string; itemTitle: string }) {
+export function BucketGallery({
+  itemId,
+  itemTitle,
+  photoCount = null,
+}: {
+  itemId: string;
+  itemTitle: string;
+  /** How many photos the folder holds, when the page already looked; shown on the toggle. */
+  photoCount?: number | null;
+}) {
   const [shown, setShown] = useState(false);
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
   const [viewing, setViewing] = useState<number | null>(null);
@@ -79,7 +88,7 @@ export function BucketGallery({ itemId, itemTitle }: { itemId: string; itemTitle
         onClick={() => setShown((open) => !open)}
       >
         <Images aria-hidden="true" />
-        {shown ? "Hide photos" : "Photos"}
+        {shown ? "Hide photos" : photoCount ? `Photos (${photoCount})` : "Photos"}
       </Button>
 
       {shown ? (
@@ -90,7 +99,9 @@ export function BucketGallery({ itemId, itemTitle }: { itemId: string; itemTitle
             photos.length === 0 ? (
               <p className="text-muted-foreground text-sm">No photos in the folder yet.</p>
             ) : (
-              <ul className="grid grid-cols-3 gap-2">
+              <ul
+                className={photos.length <= 2 ? "grid grid-cols-2 gap-2" : "grid grid-cols-3 gap-2"}
+              >
                 {photos.map((photo, index) => (
                   <li key={photo.id}>
                     <button

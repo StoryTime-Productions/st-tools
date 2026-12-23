@@ -118,10 +118,30 @@ describe("WhoCameList", () => {
     expect(screen.getByText("There")).toBeInTheDocument();
   });
 
-  it("says no trip was recorded when there is neither a trip nor a note", () => {
-    render(<WhoCameList data={data([row({ name: "Kit" })])} />);
-    expect(screen.getByText("No trip recorded")).toBeInTheDocument();
+  it("says once that no trips were recorded when nobody has a trip or a note", () => {
+    render(
+      <WhoCameList
+        data={data([row({ userId: "a", name: "Kit" }), row({ userId: "b", name: "Lou" })])}
+      />
+    );
+    expect(screen.getAllByText("No trips were recorded for this one.")).toHaveLength(1);
+    expect(screen.queryByText("No trip recorded")).not.toBeInTheDocument();
+    expect(screen.getByText("Kit")).toBeInTheDocument();
+    expect(screen.getByText("Lou")).toBeInTheDocument();
     expect(screen.queryByText("There")).not.toBeInTheDocument();
+  });
+
+  it("says no trip was recorded under a name when other people do have trips", () => {
+    render(
+      <WhoCameList
+        data={data([
+          row({ userId: "a", name: "Kit" }),
+          row({ userId: "b", name: "Lou", there: { kind: "rode", driver: "Maya" } }),
+        ])}
+      />
+    );
+    expect(screen.getByText("No trip recorded")).toBeInTheDocument();
+    expect(screen.queryByText("No trips were recorded for this one.")).not.toBeInTheDocument();
   });
 
   it("lets a note stand in for the one trip that was not recorded, and labels it otherwise", () => {

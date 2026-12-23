@@ -30,6 +30,14 @@ export interface BucketPerson {
   member: boolean;
 }
 
+/** One stop of the item's hangout for the modal's read-only summary: when (as text) and for how long. */
+export interface BucketStop {
+  title: string;
+  /** e.g. `12:00 PM`; null when nothing pins the clock. */
+  when: string | null;
+  durationMinutes: number;
+}
+
 export interface BucketItemView {
   id: string;
   title: string;
@@ -59,6 +67,10 @@ export interface BucketItemView {
   doneAt: Date | null;
   createdAt: Date;
   tags: string[];
+  /** Link to the Discord post an `/idea` item came from; null for items added in the app. */
+  discordMessageUrl: string | null;
+  /** The hangout's stops in order, commutes left out. */
+  stops: BucketStop[];
 }
 
 const NOTE_META_LINE = /^\s*(where|with):/i;

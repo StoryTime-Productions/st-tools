@@ -37,6 +37,8 @@ const view = (id: string, over: Partial<BucketItemView> = {}): BucketItemView =>
   doneAt: null,
   createdAt: new Date("2026-11-01T00:00:00Z"),
   tags: [],
+  discordMessageUrl: null,
+  stops: [],
   ...over,
 });
 
@@ -195,6 +197,7 @@ describe("bucket list queries", () => {
     suggestedById: "u1",
     driveFolderId: "f1",
     coverFileId: null,
+    discordMessageUrl: "https://discord.com/channels/1/2/3",
     doneAt: null,
     createdAt: new Date("2026-11-01T00:00:00Z"),
     suggestedBy: { name: "Alice" },
@@ -251,6 +254,9 @@ describe("bucket list queries", () => {
       hangoutTitle: "Lake day",
       hangoutEnded: true,
       tags: ["outdoors", "summer"],
+      discordMessageUrl: "https://discord.com/channels/1/2/3",
+      // the commute is left out; the clock is pinned by the 19:30 start plus the 30 minute drive
+      stops: [{ title: "Lac Saint-Louis", when: "8:00 PM", durationMinutes: 120 }],
     });
     expect(list.TODO[0]).toMatchObject({
       id: "b2",
@@ -259,6 +265,25 @@ describe("bucket list queries", () => {
       hangoutTitle: null,
       hangoutEnded: false,
     });
+  });
+
+  it("gives a stop no clock time while nothing pins it, and no stops without a hangout", async () => {
+    const unpinned = row({
+      hangouts: [
+        {
+          ...row().hangouts[0],
+          startSlot: null,
+          stops: [{ durationMinutes: 45, arriveBy: null, type: "LOCATION", title: "Escape room" }],
+        },
+      ],
+    });
+    const findMany = vi.fn().mockResolvedValue([unpinned, row({ id: "b3", hangouts: [] })]);
+    const { getBucketList } = await load({ findMany });
+    const list = await getBucketList();
+    expect(list.IN_PLAN.find((item) => item.id === "b1")?.stops).toEqual([
+      { title: "Escape room", when: null, durationMinutes: 45 },
+    ]);
+    expect(list.IN_PLAN.find((item) => item.id === "b3")?.stops).toEqual([]);
   });
 
   it("looks in each Done item's folder for its cover and photo count", async () => {

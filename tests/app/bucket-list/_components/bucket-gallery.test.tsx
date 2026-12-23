@@ -39,6 +39,29 @@ describe("BucketGallery", () => {
     expect(screen.queryByRole("button", { name: "Open photo 1 of 3" })).toBeNull();
   });
 
+  it("puts the photo count on the toggle when the page already knows it", async () => {
+    render(<BucketGallery itemId="b1" itemTitle="Camping" photoCount={39} />);
+    expect(screen.getByRole("button", { name: "Photos (39)" })).toBeTruthy();
+    reply({ state: "ok", photos });
+    await userEvent.click(screen.getByRole("button", { name: "Photos (39)" }));
+    expect(await screen.findByRole("button", { name: "Hide photos" })).toBeTruthy();
+  });
+
+  it("lays one or two photos out in two columns and more in three", async () => {
+    reply({ state: "ok", photos: photos.slice(0, 2) });
+    const { unmount } = render(<BucketGallery itemId="b1" itemTitle="Camping" />);
+    await userEvent.click(screen.getByRole("button", { name: "Photos" }));
+    await screen.findByRole("button", { name: "Open photo 1 of 2" });
+    expect(document.querySelector("ul")?.className).toContain("grid-cols-2");
+    unmount();
+
+    reply({ state: "ok", photos });
+    render(<BucketGallery itemId="b1" itemTitle="Camping" />);
+    await userEvent.click(screen.getByRole("button", { name: "Photos" }));
+    await screen.findByRole("button", { name: "Open photo 1 of 3" });
+    expect(document.querySelector("ul")?.className).toContain("grid-cols-3");
+  });
+
   it("opens a lightbox and steps with the buttons and the arrow keys, wrapping round", async () => {
     reply({ state: "ok", photos });
     render(<BucketGallery itemId="b1" itemTitle="Camping" />);

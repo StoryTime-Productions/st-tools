@@ -56,6 +56,10 @@ function GuestLine({ guest, of }: { guest: Guest; of?: string }) {
 /** Who was there, person by person: how each member got there and home, and the guests they brought. */
 export function WhoCameList({ data }: { data: WhoCame }) {
   const { rows, otherGuests, headcount } = data;
+  // an imported event has no trips at all: say so once instead of under every name
+  const noTrips =
+    rows.length > 0 &&
+    rows.every((row) => row.there.kind === "none" && row.back.kind === "none" && !row.note);
   return (
     <div className="space-y-3 text-sm">
       <p className="text-muted-foreground">
@@ -64,6 +68,9 @@ export function WhoCameList({ data }: { data: WhoCame }) {
           ? ` · ${headcount.guests} ${headcount.guests === 1 ? "guest" : "guests"}`
           : ""}
       </p>
+      {noTrips ? (
+        <p className="text-muted-foreground">No trips were recorded for this one.</p>
+      ) : null}
       <ul className="m-0 list-none divide-y p-0">
         {rows.map((row) => {
           const nothing = row.there.kind === "none" && row.back.kind === "none";
@@ -76,7 +83,9 @@ export function WhoCameList({ data }: { data: WhoCame }) {
             <li key={row.userId} className="space-y-2 py-3 first:pt-0 last:pb-0">
               <p className="font-medium break-words">{row.name}</p>
               {nothing && !row.note ? (
-                <p className="text-muted-foreground">No trip recorded</p>
+                noTrips ? null : (
+                  <p className="text-muted-foreground">No trip recorded</p>
+                )
               ) : nothing ? (
                 <p className="inline-flex items-center gap-1.5 break-words">
                   <Footprints className="size-4 shrink-0" aria-hidden="true" />

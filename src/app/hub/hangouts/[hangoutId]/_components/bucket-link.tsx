@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ListChecks } from "lucide-react";
+import { ChevronRight, ListChecks } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { statusLabel, type BucketStatus } from "@/lib/bucket-list-core";
@@ -26,9 +26,10 @@ export function BucketLink({
       <CardContent className="flex flex-wrap items-center gap-2">
         <Link
           href={`/bucket-list?item=${item.id}`}
-          className="inline-flex min-h-11 items-center text-sm font-medium break-words underline-offset-4 hover:underline md:min-h-0"
+          className="inline-flex min-h-11 items-center gap-1 text-sm font-medium break-words underline underline-offset-4 hover:no-underline md:min-h-0"
         >
           {item.title}
+          <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
         </Link>
         <Badge variant="secondary">{statusLabel(item.status)}</Badge>
       </CardContent>

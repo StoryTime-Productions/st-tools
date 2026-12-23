@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CalendarDays, ExternalLink, MapPin } from "lucide-react";
+import { CalendarDays, ExternalLink, MapPin, MessageSquare } from "lucide-react";
 import { BucketGallery } from "@/app/bucket-list/_components/bucket-gallery";
 import { ItemTimeline } from "@/app/bucket-list/_components/item-timeline";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -23,6 +23,13 @@ const DATE = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Toronto",
 });
 
+/** 90 -> "1 h 30 min", 60 -> "1 h", 45 -> "45 min". */
+function duration(minutes: number) {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return [hours ? `${hours} h` : "", rest ? `${rest} min` : ""].filter(Boolean).join(" ");
+}
+
 function People({ item }: { item: BucketItemView }) {
   if (item.people.length === 0) return null;
   return (
@@ -37,7 +44,7 @@ function People({ item }: { item: BucketItemView }) {
                 className={
                   person.member
                     ? "bg-primary/15 text-primary text-[10px] font-semibold"
-                    : "bg-muted text-muted-foreground text-[10px]"
+                    : "border-foreground/40 text-foreground border border-dashed bg-transparent text-[10px] font-medium"
                 }
               >
                 {projectInitials(person.name)}
@@ -51,11 +58,31 @@ function People({ item }: { item: BucketItemView }) {
   );
 }
 
-function Details({ item }: { item: BucketItemView }) {
+function Stops({ item }: { item: BucketItemView }) {
+  if (item.stops.length === 0) return null;
+  return (
+    <section aria-label="Stops" className="space-y-2">
+      <h3 className="text-sm font-semibold">Stops</h3>
+      <ol className="space-y-1.5 text-sm">
+        {item.stops.map((stop, index) => (
+          <li key={index} className="flex items-baseline gap-3">
+            <span className="text-muted-foreground w-[4.5rem] shrink-0 tabular-nums">
+              {stop.when ?? `Stop ${index + 1}`}
+            </span>
+            <span className="min-w-0 flex-1 break-words">{stop.title}</span>
+            <span className="text-muted-foreground shrink-0">{duration(stop.durationMinutes)}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function Details({ item, gutter }: { item: BucketItemView; gutter: boolean }) {
   const season = seasonLabel(item.season, item.seasonYear);
   return (
     <div className="space-y-5 p-5">
-      <div className="flex items-start justify-between gap-3">
+      <div className={cn("flex items-start justify-between gap-3", gutter && "md:pr-8")}>
         <DialogTitle
           tabIndex={-1}
           className="min-w-0 flex-1 text-xl leading-snug break-words outline-none"
@@ -78,7 +105,7 @@ function Details({ item }: { item: BucketItemView }) {
         ) : null}
       </div>
       <DialogDescription asChild>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Badge variant="outline">{statusLabel(item.status)}</Badge>
           {item.doneAt ? <span>{DATE.format(new Date(item.doneAt))}</span> : null}
           {item.place ? (
@@ -88,8 +115,21 @@ function Details({ item }: { item: BucketItemView }) {
             </span>
           ) : null}
           {season ? <span>{season}</span> : null}
+          {item.suggestedByName ? <span>Suggested by {item.suggestedByName}</span> : null}
         </div>
       </DialogDescription>
+
+      {item.tags.length > 0 ? (
+        <ul aria-label="Tags" className="flex flex-wrap gap-1.5">
+          {item.tags.map((tag) => (
+            <li key={tag}>
+              <Badge variant="secondary" className="max-w-full break-all">
+                {tag}
+              </Badge>
+            </li>
+          ))}
+        </ul>
+      ) : null}
 
       {(item.description ?? item.notes) ? (
         <p className="text-sm leading-6 break-words whitespace-pre-line">
@@ -97,18 +137,38 @@ function Details({ item }: { item: BucketItemView }) {
         </p>
       ) : null}
 
+      {item.discordMessageUrl ? (
+        <Button variant="outline" size="sm" className="gap-1.5 max-md:h-11" asChild>
+          <a href={item.discordMessageUrl} target="_blank" rel="noopener noreferrer">
+            <MessageSquare aria-hidden="true" className="size-3.5" />
+            View the Discord post
+            <ExternalLink aria-hidden="true" className="size-3.5" />
+            <span className="sr-only">(opens in a new tab)</span>
+          </a>
+        </Button>
+      ) : null}
+
+      <Stops item={item} />
       <People item={item} />
 
       {item.status === "DONE" && item.driveFolderId ? (
-        <BucketGallery itemId={item.id} itemTitle={item.title} />
+        <BucketGallery itemId={item.id} itemTitle={item.title} photoCount={item.photoCount} />
       ) : null}
     </div>
   );
 }
 
+// each scroll column grows with its content and only scrolls past this height
+const COLUMN_CAP = "[&>[data-slot=scroll-area-viewport]]:max-h-[min(86dvh,760px)]";
+const COLUMN_CAP_PHONE = "max-sm:[&>[data-slot=scroll-area-viewport]]:max-h-[calc(100dvh-5rem)]";
+
 /**
  * One bucket-list item as a dialog, opened by `?item=` so it can be linked to: its details on the
  * left, the timeline of its hangout on the right (below the details on a phone).
+ *
+ * Shape follows content: two columns only once the timeline has entries; otherwise one narrow
+ * column (with an empty-timeline note when the item has a hangout). On a phone an item with a
+ * timeline, stops or photos is a full-screen sheet; anything shorter is a sheet from the bottom.
  */
 export function ItemModal({
   item,
@@ -119,8 +179,11 @@ export function ItemModal({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  // an item with no hangout has no timeline, so its dialog is a single narrow column
-  const hasTimeline = item.hangoutId !== null;
+  const hasHangout = item.hangoutId !== null;
+  const twoColumns = timeline.length > 0;
+  // enough to fill a phone screen: timeline entries, stops or photos; anything less is a short sheet
+  const rich =
+    twoColumns || item.stops.length > 0 || (item.status === "DONE" && Boolean(item.driveFolderId));
 
   return (
     <Dialog
@@ -131,10 +194,11 @@ export function ItemModal({
     >
       <DialogContent
         className={cn(
-          "gap-0 overflow-hidden p-0",
-          hasTimeline
-            ? "h-[min(86dvh,760px)] max-w-5xl sm:max-w-5xl"
-            : "max-h-[86dvh] max-w-lg sm:max-w-lg"
+          "gap-0 overflow-hidden p-0 max-sm:pb-20",
+          twoColumns ? "max-w-5xl sm:max-w-5xl" : "max-w-lg sm:max-w-lg",
+          rich
+            ? "max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0"
+            : "max-sm:top-auto max-sm:bottom-0 max-sm:left-0 max-sm:max-w-full max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none"
         )}
         data-testid="item-modal"
         onOpenAutoFocus={(event) => {
@@ -154,20 +218,20 @@ export function ItemModal({
           }
         }}
       >
-        <div className={cn("grid min-h-0", hasTimeline && "md:grid-cols-[1fr_380px]")}>
-          <ScrollArea className="min-h-0 max-md:max-h-[calc(86dvh-2rem)]">
-            <Details item={item} />
-            {hasTimeline ? (
-              <div className="border-t p-5 md:hidden">
+        <div className={cn("grid min-h-0", twoColumns && "md:grid-cols-[1fr_380px]")}>
+          <ScrollArea className={cn("min-h-0", COLUMN_CAP, COLUMN_CAP_PHONE)}>
+            <Details item={item} gutter={!twoColumns} />
+            {hasHangout ? (
+              <div className={cn("border-t p-5", twoColumns && "md:hidden")}>
                 <h3 className="mb-2 text-sm font-semibold">Timeline</h3>
                 <ItemTimeline entries={timeline} />
               </div>
             ) : null}
           </ScrollArea>
-          {hasTimeline ? (
-            <aside className="bg-muted/30 flex min-h-0 flex-col border-l max-md:hidden">
+          {twoColumns ? (
+            <aside className="bg-muted/30 flex min-h-48 flex-col border-l max-md:hidden">
               <h3 className="px-5 pt-5 pb-2 text-sm font-semibold">Timeline</h3>
-              <ScrollArea className="min-h-0 flex-1 px-5">
+              <ScrollArea className={cn("min-h-0 flex-1 px-5", COLUMN_CAP)}>
                 <ItemTimeline entries={timeline} />
               </ScrollArea>
             </aside>
