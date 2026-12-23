@@ -6,6 +6,7 @@ import type { BucketItemView } from "@/lib/bucket-list-core";
 vi.mock("@/app/bucket-list/_components/bucket-item-card", () => ({
   BucketItemCard: ({ item }: { item: BucketItemView }) => <div>card:{item.title}</div>,
 }));
+vi.mock("@/app/actions/hangouts", () => ({ updatePastEventAction: vi.fn() }));
 vi.mock("@/app/bucket-list/_components/bucket-item-dialog", () => ({
   BucketItemDialog: () => <button type="button">Add an item</button>,
 }));

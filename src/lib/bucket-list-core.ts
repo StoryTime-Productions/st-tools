@@ -24,6 +24,8 @@ const SEASON_LABELS: Record<BucketSeason, string> = {
 };
 
 export interface BucketPerson {
+  /** The member's id (for the admin editor); null for a guest. */
+  id: string | null;
   name: string;
   avatarUrl: string | null;
   /** Has a profile; everyone else on the event is a guest. */
