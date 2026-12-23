@@ -32,6 +32,8 @@ const item = (id: string, status: BucketItemView["status"]): BucketItemView => (
   doneAt: null,
   createdAt: new Date("2026-11-01T00:00:00Z"),
   tags: [],
+  discordMessageUrl: null,
+  stops: [],
 });
 
 const viewer = { id: "u1", role: "MEMBER" as const };

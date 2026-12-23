@@ -553,7 +553,12 @@ describe("hub pages", () => {
     const empty = render(await IdeasPage());
     expect(screen.getByRole("heading", { level: 3, name: "No ideas yet" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Ideas" })).toBeInTheDocument();
-    expect(screen.getByText("/idea")).toBeInTheDocument();
+    // new ideas go to the ST-uff bucket list now; both the intro and the empty state say so and link there
+    expect(screen.getAllByText("/idea")).toHaveLength(2);
+    for (const link of screen.getAllByRole("link", { name: "ST-uff bucket list" })) {
+      expect(link).toHaveAttribute("href", "/bucket-list");
+    }
+    expect(screen.queryByText(/where an admin turns one into a hangout/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Promoted ideas become hangouts/)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ideas" })).toHaveAttribute("aria-current", "page");
     expect(screen.queryByText(/Promote one/)).not.toBeInTheDocument();
@@ -586,7 +591,7 @@ describe("hub pages", () => {
 
     getCurrentUser.mockResolvedValue(admin);
     const admins = render(await IdeasPage());
-    expect(screen.getByText(/Promote one to start collecting availability/)).toBeInTheDocument();
+    expect(screen.getByText(/where an admin turns one into a hangout/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Promote Hike" })).toBeInTheDocument();
     admins.unmount();
 
