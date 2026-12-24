@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/table";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AccessList } from "./_components/access-list";
+import { EditMember } from "./_components/edit-member";
 import { RoleSelect } from "./_components/role-select";
 
 export const metadata = { title: "Members – Admin" };
@@ -91,6 +92,9 @@ export default async function AdminMembersPage() {
                 <TableHead>Name / Email</TableHead>
                 <TableHead className="hidden sm:table-cell">Member since</TableHead>
                 <TableHead>Role</TableHead>
+                <TableHead className="w-12">
+                  <span className="sr-only">Edit</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -128,6 +132,18 @@ export default async function AdminMembersPage() {
                       label={user.name ?? user.email}
                       currentRole={user.role}
                       currentUserId={currentUser!.id}
+                    />
+                  </TableCell>
+
+                  <TableCell>
+                    <EditMember
+                      member={{
+                        id: user.id,
+                        email: user.email,
+                        name: user.name,
+                        homeAddress: user.homeAddress,
+                        discordId: user.discordId,
+                      }}
                     />
                   </TableCell>
                 </TableRow>

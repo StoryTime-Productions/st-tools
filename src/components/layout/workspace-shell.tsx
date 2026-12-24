@@ -254,7 +254,7 @@ export function WorkspaceShell({
     },
     {
       href: "/bucket-list",
-      label: "ST-uff",
+      label: "Touching Grass",
       caption: "The group's bucket list",
       icon: ListChecks,
       key: "bucket-list",

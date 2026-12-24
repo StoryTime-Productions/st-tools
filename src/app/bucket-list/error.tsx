@@ -15,7 +15,7 @@ export default function BucketListError({ error, reset }: { error: Error; reset:
       <div className="bg-muted flex size-14 items-center justify-center rounded-2xl">
         <AlertTriangle aria-hidden="true" className="text-muted-foreground size-7" />
       </div>
-      <h2 className="text-xl font-semibold tracking-tight">Couldn&apos;t load the bucket list</h2>
+      <h2 className="text-xl font-semibold tracking-tight">Couldn&apos;t load Touching Grass</h2>
       <p className="text-muted-foreground max-w-md text-sm leading-6">
         Something went wrong on our side. Try again in a moment.
       </p>

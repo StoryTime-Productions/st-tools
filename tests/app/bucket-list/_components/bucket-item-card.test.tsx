@@ -9,6 +9,7 @@ const actionMocks = vi.hoisted(() => ({
 }));
 const toastMocks = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 
+vi.mock("@/app/actions/hangouts", () => ({ updateHangoutAction: vi.fn() }));
 vi.mock("@/app/actions/bucket-list", () => actionMocks);
 vi.mock("sonner", () => ({ toast: toastMocks }));
 vi.mock("@/app/bucket-list/_components/bucket-item-dialog", () => ({
@@ -64,6 +65,10 @@ const item = (over: Partial<BucketItemView> = {}): BucketItemView => ({
   tags: [],
   discordMessageUrl: null,
   stops: [],
+  hangoutCoverUrl: null,
+  hangoutSlot: null,
+  eventStart: null,
+  eventMinutes: null,
   ...over,
 });
 
@@ -117,6 +122,55 @@ describe("BucketItemCard", () => {
       "href",
       "/hub/hangouts/h1"
     );
+  });
+
+  it("shows the hangout's date, and its name only when it differs from the item's", () => {
+    const { rerender } = render(
+      <BucketItemCard
+        item={item({
+          title: "Lake day",
+          hangoutId: "h1",
+          hangoutTitle: "Lake day",
+          hangoutSlot: "2027-07-10T10:00",
+        })}
+        viewer={owner}
+      />
+    );
+    expect(screen.getByRole("link", { name: /Hangout:\s*Sat, Jul 10/ })).toBeInTheDocument();
+
+    rerender(
+      <BucketItemCard
+        item={item({
+          title: "Lake day",
+          hangoutId: "h1",
+          hangoutTitle: "Camping",
+          hangoutSlot: null,
+        })}
+        viewer={owner}
+      />
+    );
+    expect(
+      screen.getByRole("link", { name: /Collecting availability\s*·\s*Camping/ })
+    ).toBeInTheDocument();
+  });
+
+  it("shows the hangout's description and place instead of the item's notes", () => {
+    render(
+      <BucketItemCard
+        item={item({
+          status: "IN_PLAN",
+          notes: "old idea",
+          description: "Bring a jacket",
+          hangoutId: "h1",
+          place: "Lake house",
+        })}
+        viewer={owner}
+      />
+    );
+
+    expect(screen.getByText("Bring a jacket")).toBeVisible();
+    expect(screen.queryByText("old idea")).not.toBeInTheDocument();
+    expect(screen.getByText("Lake house")).toBeVisible();
   });
 
   it("opens the item modal from the title of any card, linked to a hangout or not", () => {
@@ -213,6 +267,18 @@ describe("BucketItemCard", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Actions for Camping" })).toHaveFocus()
     );
+  });
+
+  it("has no Edit for an item with a hangout, even for an admin", async () => {
+    render(
+      <BucketItemCard
+        item={item({ status: "DONE", hangoutId: "h1" })}
+        viewer={{ id: "u9", role: "ADMIN" }}
+      />
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Camping" }));
+    expect(await screen.findByRole("menuitem", { name: "Delete" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Edit" })).not.toBeInTheDocument();
   });
 
   it("opens the edit dialog from the menu and returns focus to the menu when it closes", async () => {

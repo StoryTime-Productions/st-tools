@@ -6,7 +6,7 @@ import BucketListLoading from "@/app/bucket-list/loading";
 describe("bucket list loading and error states", () => {
   it("announces loading", () => {
     render(<BucketListLoading />);
-    expect(screen.getByRole("status")).toHaveTextContent("Loading the bucket list");
+    expect(screen.getByRole("status")).toHaveTextContent("Loading Touching Grass");
   });
 
   it("offers a retry on error and logs the cause", () => {
@@ -15,7 +15,7 @@ describe("bucket list loading and error states", () => {
     const error = new Error("boom");
     render(<BucketListError error={error} reset={reset} />);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load the bucket list");
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load Touching Grass");
     expect(log).toHaveBeenCalledWith(error);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(reset).toHaveBeenCalled();

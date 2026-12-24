@@ -18,6 +18,7 @@ import {
   setAttendanceAction,
   setAvailabilitySetupAction,
   updateHangoutAction,
+  updatePastEventAction,
   updateStopAction,
 } from "@/app/actions/hangouts";
 import {
@@ -41,6 +42,7 @@ import { runAs } from "@/lib/api-actor";
 import { resolveMember, type Member, type Problem } from "@/lib/api-people";
 import type { ApiCaller } from "@/lib/api-token";
 import { prisma } from "@/lib/prisma";
+import { openPastThread } from "@/lib/hangout-discord";
 import { locateAddress } from "@/lib/tomtom";
 
 // What the admin can do in the app, as named operations Claude can call (spec past-hangouts-api, PH-5).
@@ -346,6 +348,58 @@ export const OPS: Record<string, Op> = {
           })
         )
       )
+  ),
+  "event.update": op(
+    "Fix up a FINISHED event, quietly (nothing goes to Discord; logged on the timeline). Every field is optional and an absent one is left alone. members and guests are the full list of who came: a member left out is recorded as not there, and a guest left out is removed. A note says how that person got there and back; omit it to keep the saved one, send an empty string to clear it.",
+    o({
+      hangoutId,
+      title: z.string().trim().min(1).max(100).optional(),
+      description: text(500),
+      place: z.string().trim().max(120).optional().describe("The main place's name"),
+      startTime: z.string().optional().describe("HH:mm, the day is kept"),
+      minutes: z
+        .number()
+        .int()
+        .min(1)
+        .max(1440)
+        .optional()
+        .describe("How long the main place lasted"),
+      members: z
+        .array(o({ person, note: text(300) }))
+        .max(200)
+        .optional(),
+      guests: z
+        .array(o({ name: z.string().trim().min(1).max(80), note: text(300) }))
+        .max(100)
+        .optional(),
+    }),
+    ({ members, ...args }, ctx) =>
+      ctx.admin(async () =>
+        done(
+          await updatePastEventAction({
+            ...args,
+            members: members
+              ? await Promise.all(
+                  members.map(async (m) => ({
+                    userId: await ctx.person(m.person, "members"),
+                    note: m.note,
+                  }))
+                )
+              : undefined,
+          })
+        )
+      )
+  ),
+  "hangout.thread": op(
+    "Open a Discord thread for a hangout that has none. Posts in the hangouts channel.",
+    o({ hangoutId }),
+    ({ hangoutId }, ctx) =>
+      ctx.admin(async () => {
+        if (!(await openPastThread(hangoutId))) {
+          throw new OpError("Couldn't open a thread: check the hangout and the Discord channel");
+        }
+        return { success: true };
+      })
   ),
   "hangout.cancel": op("Cancel a hangout.", o({ hangoutId }), ({ hangoutId }, ctx) =>
     ctx.admin(async () => done(await cancelHangoutAction(hangoutId)))

@@ -12,6 +12,7 @@ const LOGGING = [
   "logAvailabilitySave(",
   "saveHangoutCover(",
   "applyAttendance(",
+  "commitEventEdit(",
 ];
 /** Deliberately not on a hangout's timeline. */
 const EXEMPT: Record<string, string> = {};

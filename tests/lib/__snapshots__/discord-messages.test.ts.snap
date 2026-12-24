@@ -294,7 +294,7 @@ exports[`builders > ideaPost matches its snapshot 1`] = `
     {
       "components": [
         {
-          "label": "Open bucket list",
+          "label": "Open Touching Grass",
           "style": 5,
           "type": 2,
           "url": "https://tools.test/hub/hangouts/h1",
@@ -328,7 +328,7 @@ exports[`builders > ideaReply matches its snapshot 1`] = `
     {
       "components": [
         {
-          "label": "Open bucket list",
+          "label": "Open Touching Grass",
           "style": 5,
           "type": 2,
           "url": "https://tools.test/hub/hangouts/h1",
@@ -344,7 +344,7 @@ exports[`builders > ideaReply matches its snapshot 1`] = `
       "fields": [
         {
           "name": "Status",
-          "value": "Added to the bucket list",
+          "value": "Added to Touching Grass",
         },
       ],
       "footer": {

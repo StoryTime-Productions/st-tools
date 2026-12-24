@@ -35,6 +35,10 @@ const item = (id: string, status: BucketItemView["status"]): BucketItemView => (
   tags: [],
   discordMessageUrl: null,
   stops: [],
+  hangoutCoverUrl: null,
+  hangoutSlot: null,
+  eventStart: null,
+  eventMinutes: null,
 });
 
 const viewer = { id: "u1", role: "MEMBER" as const };
@@ -52,7 +56,7 @@ describe("BucketListView", () => {
       />
     );
 
-    expect(screen.getByRole("heading", { level: 1, name: "The bucket list" })).toBeVisible();
+    expect(screen.getByRole("heading", { level: 1, name: "Touching Grass" })).toBeVisible();
     const todo = screen.getByRole("region", { name: /To do/ });
     expect(within(todo).getByText("2")).toBeVisible();
     expect(within(todo).getByText("card:Camping")).toBeVisible();

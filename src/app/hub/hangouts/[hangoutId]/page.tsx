@@ -12,6 +12,7 @@ import { Carpools, RecomputeRoutes } from "@/app/hub/hangouts/[hangoutId]/_compo
 import { CostDialog, Costs } from "@/app/hub/hangouts/[hangoutId]/_components/costs";
 import { WhoCameList } from "@/app/hub/hangouts/[hangoutId]/_components/who-came";
 import { CommuteMap } from "@/app/hub/hangouts/[hangoutId]/_components/commute-map";
+import { EditHangoutDetails } from "@/app/hub/hangouts/[hangoutId]/_components/edit-hangout-details";
 import { HangoutCover } from "@/app/hub/hangouts/[hangoutId]/_components/hangout-cover";
 import { Itinerary, StopDialog } from "@/app/hub/hangouts/[hangoutId]/_components/itinerary";
 import {
@@ -55,7 +56,9 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
     .filter((attendee) => attendee.status === "GOING")
     .map((attendee) => attendee.userId);
   const showCosts = canEdit || hangout.costs.length > 0;
-  const members = canEdit ? await getMemberOptions() : [];
+  // the list is view only for hangouts, so place, tags and (once over) who came are edited here
+  const editable = user.role === "ADMIN" && hangout.phase !== "CANCELLED" ? bucketItem : null;
+  const members = canEdit || editable ? await getMemberOptions() : [];
   const startSlot = hangout.status === "SCHEDULED" ? hangout.startSlot : null;
   const { times } = scheduleStops(startSlot, hangout.stops);
   // Homes of everyone on a car, so "another rider's home" points can be placed on the map.
@@ -191,7 +194,8 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
             id={hangout.id}
             title={hangout.title}
             coverImageUrl={hangout.coverImageUrl}
-            canEdit={canEdit}
+            // the cover stays an admin's to change after the hangout is over
+            canEdit={user.role === "ADMIN" && hangout.phase !== "CANCELLED"}
           />
           <div className="space-y-2">
             <h2 className="text-2xl font-semibold tracking-tight">{hangout.title}</h2>
@@ -215,8 +219,25 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
 
         {canEdit ? (
           <div className="flex flex-wrap gap-2">
-            <HangoutDialog hangout={hangout} />
+            {editable ? (
+              <EditHangoutDetails
+                item={editable}
+                members={members}
+                threadUrl={hangout.discordThreadUrl ?? ""}
+              />
+            ) : (
+              <HangoutDialog hangout={hangout} />
+            )}
             <CancelHangoutButton hangoutId={hangout.id} title={hangout.title} />
+          </div>
+        ) : null}
+        {!canEdit && editable ? (
+          <div className="flex flex-wrap gap-2">
+            <EditHangoutDetails
+              item={editable}
+              members={members}
+              threadUrl={hangout.discordThreadUrl ?? ""}
+            />
           </div>
         ) : null}
       </div>

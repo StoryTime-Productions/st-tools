@@ -169,13 +169,13 @@ describe("WhoCameList", () => {
             row({
               name: "Ines",
               guests: [
-                { id: "g1", name: "Theo", rodeWith: "Maya" },
-                { id: "g2", name: "Sam", rodeWith: null },
+                { id: "g1", name: "Theo", rodeWith: "Maya", note: null },
+                { id: "g2", name: "Sam", rodeWith: null, note: null },
               ],
             }),
           ],
           {
-            otherGuests: [{ id: "g3", name: "Pat", rodeWith: null }],
+            otherGuests: [{ id: "g3", name: "Pat", rodeWith: null, note: "Took the metro" }],
             headcount: { members: 1, guests: 3 },
           }
         )}
@@ -187,5 +187,6 @@ describe("WhoCameList", () => {
     const rider = screen.getByText("Theo").closest("li")!;
     expect(within(rider).getByText("Guest of Ines")).toBeInTheDocument();
     expect(screen.getByText("Guest")).toBeInTheDocument();
+    expect(screen.getByText("Took the metro")).toBeInTheDocument();
   });
 });

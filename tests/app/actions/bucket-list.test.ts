@@ -21,9 +21,12 @@ async function load(user: unknown = { id: ME, role: "MEMBER" }) {
   };
   const prisma = {
     bucketItem: {
-      findUnique: vi
-        .fn()
-        .mockResolvedValue({ suggestedById: ME, status: "TODO", _count: { hangouts: 0 } }),
+      findUnique: vi.fn().mockResolvedValue({
+        suggestedById: ME,
+        status: "TODO",
+        hangouts: [],
+        _count: { hangouts: 0 },
+      }),
       update: vi.fn().mockResolvedValue({}),
       delete: vi.fn().mockResolvedValue({}),
     },
@@ -131,7 +134,11 @@ describe("saveBucketItemAction", () => {
 
   it("leaves a Done item's season and year to the app, whatever is sent", async () => {
     const { saveBucketItemAction, prisma, tx } = await load({ id: OTHER, role: "ADMIN" });
-    prisma.bucketItem.findUnique.mockResolvedValue({ suggestedById: ME, status: "DONE" });
+    prisma.bucketItem.findUnique.mockResolvedValue({
+      suggestedById: ME,
+      status: "DONE",
+      hangouts: [],
+    });
     expect(
       await saveBucketItemAction({
         id: ITEM,
@@ -150,14 +157,14 @@ describe("saveBucketItemAction", () => {
 
   it("lets an admin edit someone else's item", async () => {
     const { saveBucketItemAction, prisma, tx } = await load({ id: OTHER, role: "ADMIN" });
-    prisma.bucketItem.findUnique.mockResolvedValue({ suggestedById: ME });
+    prisma.bucketItem.findUnique.mockResolvedValue({ suggestedById: ME, hangouts: [] });
     expect(await saveBucketItemAction({ id: ITEM, title: "Renamed" })).toEqual({ success: true });
     expect(tx.bucketItem.update).toHaveBeenCalled();
   });
 
   it("refuses another member's edit", async () => {
     const { saveBucketItemAction, prisma, tx } = await load({ id: OTHER, role: "MEMBER" });
-    prisma.bucketItem.findUnique.mockResolvedValue({ suggestedById: ME });
+    prisma.bucketItem.findUnique.mockResolvedValue({ suggestedById: ME, hangouts: [] });
     expect(await saveBucketItemAction({ id: ITEM, title: "Renamed" })).toEqual({
       error: NOT_ALLOWED,
     });
@@ -166,16 +173,61 @@ describe("saveBucketItemAction", () => {
 
   it("leaves a Done item's details to the admins, even for the suggester", async () => {
     const suggester = await load();
-    suggester.prisma.bucketItem.findUnique.mockResolvedValue({ suggestedById: ME, status: "DONE" });
+    suggester.prisma.bucketItem.findUnique.mockResolvedValue({
+      suggestedById: ME,
+      status: "DONE",
+      hangouts: [],
+    });
     expect(await suggester.saveBucketItemAction({ id: ITEM, title: "Renamed" })).toEqual({
       error: NOT_ALLOWED,
     });
     expect(suggester.tx.bucketItem.update).not.toHaveBeenCalled();
 
     const admin = await load({ id: OTHER, role: "ADMIN" });
-    admin.prisma.bucketItem.findUnique.mockResolvedValue({ suggestedById: ME, status: "DONE" });
+    admin.prisma.bucketItem.findUnique.mockResolvedValue({
+      suggestedById: ME,
+      status: "DONE",
+      hangouts: [],
+    });
     expect(await admin.saveBucketItemAction({ id: ITEM, title: "Renamed" })).toEqual({
       success: true,
+    });
+  });
+
+  it("leaves an item with a hangout to the admins, even for the suggester", async () => {
+    const { saveBucketItemAction, prisma, tx } = await load();
+    prisma.bucketItem.findUnique.mockResolvedValue({
+      suggestedById: ME,
+      status: "IN_PLAN",
+      hangouts: [{ id: "h1" }],
+    });
+    expect(await saveBucketItemAction({ id: ITEM, title: "Renamed" })).toEqual({
+      error: "Only an admin can edit an item that has a hangout.",
+    });
+    expect(tx.bucketItem.update).not.toHaveBeenCalled();
+  });
+
+  it("changes when it ran and who came only on a finished event", async () => {
+    const { saveBucketItemAction, prisma } = await load({ id: OTHER, role: "ADMIN" });
+    prisma.bucketItem.findUnique.mockResolvedValue({
+      suggestedById: ME,
+      status: "IN_PLAN",
+      hangouts: [{ id: "h1" }],
+    });
+    expect(
+      await saveBucketItemAction({ id: ITEM, title: "Trip", event: { startTime: "21:25" } })
+    ).toEqual({ error: "Only a finished event can change when it ran or who came." });
+  });
+
+  it("has no place, time or people to edit before there is a hangout", async () => {
+    const { saveBucketItemAction, prisma } = await load({ id: OTHER, role: "ADMIN" });
+    prisma.bucketItem.findUnique.mockResolvedValue({
+      suggestedById: ME,
+      status: "TODO",
+      hangouts: [],
+    });
+    expect(await saveBucketItemAction({ id: ITEM, title: "Trip", place: "Cabin" })).toEqual({
+      error: "This item has no hangout yet, so it has no place, time or people to edit.",
     });
   });
 
