@@ -3,7 +3,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 export default function BucketListLoading() {
   return (
     <div role="status" aria-live="polite" className="space-y-6">
-      <span className="sr-only">Loading the bucket list</span>
+      <span className="sr-only">Loading Touching Grass</span>
       <div className="flex items-center justify-between gap-4">
         <Skeleton className="h-6 w-40" />
         <Skeleton className="h-11 w-32 sm:h-9" />

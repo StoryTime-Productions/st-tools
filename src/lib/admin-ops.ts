@@ -42,6 +42,7 @@ import { runAs } from "@/lib/api-actor";
 import { resolveMember, type Member, type Problem } from "@/lib/api-people";
 import type { ApiCaller } from "@/lib/api-token";
 import { prisma } from "@/lib/prisma";
+import { openPastThread } from "@/lib/hangout-discord";
 import { locateAddress } from "@/lib/tomtom";
 
 // What the admin can do in the app, as named operations Claude can call (spec past-hangouts-api, PH-5).
@@ -388,6 +389,17 @@ export const OPS: Record<string, Op> = {
           })
         )
       )
+  ),
+  "hangout.thread": op(
+    "Open a Discord thread for a hangout that has none. Posts in the hangouts channel.",
+    o({ hangoutId }),
+    ({ hangoutId }, ctx) =>
+      ctx.admin(async () => {
+        if (!(await openPastThread(hangoutId))) {
+          throw new OpError("Couldn't open a thread: check the hangout and the Discord channel");
+        }
+        return { success: true };
+      })
   ),
   "hangout.cancel": op("Cancel a hangout.", o({ hangoutId }), ({ hangoutId }, ctx) =>
     ctx.admin(async () => done(await cancelHangoutAction(hangoutId)))

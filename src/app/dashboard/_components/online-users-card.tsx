@@ -102,6 +102,25 @@ export function OnlineUsersCard({ currentUser }: OnlineUsersCardProps) {
   const [onlineUserCount, setOnlineUserCount] = useState(0);
   const [pendingPokeUserIds, setPendingPokeUserIds] = useState<string[]>([]);
   const channelRef = useRef<RealtimeChannel | null>(null);
+  // when each person, and then anyone, can be poked again
+  const [cooldowns, setCooldowns] = useState<Record<string, number>>({});
+  const [everyoneUntil, setEveryoneUntil] = useState(0);
+  const [now, setNow] = useState(0);
+  const lastUntil = Math.max(everyoneUntil, ...Object.values(cooldowns));
+  const cooling = lastUntil > now;
+
+  useEffect(() => {
+    if (!cooling) return;
+    const timer = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, [cooling]);
+
+  function cool(targetId: string, seconds: number, everyoneSeconds: number) {
+    const at = Date.now();
+    setNow(at);
+    if (seconds) setCooldowns((current) => ({ ...current, [targetId]: at + seconds * 1000 }));
+    if (everyoneSeconds) setEveryoneUntil(at + everyoneSeconds * 1000);
+  }
 
   async function handlePoke(target: WorkspacePresencePayload) {
     if (target.id === currentUser.id) {
@@ -116,9 +135,13 @@ export function OnlineUsersCard({ currentUser }: OnlineUsersCardProps) {
       const result = await sendPokeAction({ targetUserId: target.id });
 
       if ("error" in result) {
-        toast.error(result.error);
+        const wait = result.retryAfterSeconds ?? 0;
+        // a cooldown shows on the button itself; only other refusals need saying
+        if (!wait) toast.error(result.error);
+        cool(target.id, result.everyone ? 0 : wait, result.everyone ? wait : 0);
         return;
       }
+      cool(target.id, result.cooldownSeconds, result.everyoneCooldownSeconds);
 
       const channel = channelRef.current;
       if (channel) {
@@ -206,6 +229,8 @@ export function OnlineUsersCard({ currentUser }: OnlineUsersCardProps) {
         {users.map((member) => {
           const isCurrentUser = member.id === currentUser.id;
           const isPokePending = pendingPokeUserIds.includes(member.id);
+          const until = Math.max(everyoneUntil, cooldowns[member.id] ?? 0);
+          const secondsLeft = Math.max(0, Math.ceil((until - now) / 1000));
 
           return (
             <div
@@ -237,13 +262,13 @@ export function OnlineUsersCard({ currentUser }: OnlineUsersCardProps) {
                   type="button"
                   variant="outline"
                   size="xs"
-                  className="rounded-full"
-                  disabled={isPokePending}
+                  className="min-w-20 rounded-full tabular-nums"
+                  disabled={isPokePending || secondsLeft > 0}
                   onClick={() => {
                     void handlePoke(member);
                   }}
                 >
-                  {isPokePending ? "Poking..." : "Poke"}
+                  {isPokePending ? "Poking..." : secondsLeft > 0 ? `Wait ${secondsLeft}s` : "Poke"}
                 </Button>
               )}
             </div>
