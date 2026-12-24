@@ -18,8 +18,14 @@ const sendPokeSchema = z.object({
 });
 
 export type PokeActionResult =
-  | { error: string; retryAfterSeconds?: number }
-  | { success: true; payload: WorkspacePokeBroadcastPayload };
+  | { error: string; retryAfterSeconds?: number; everyone?: boolean }
+  | {
+      success: true;
+      payload: WorkspacePokeBroadcastPayload;
+      /** How long until this person can be poked again, and until anyone can (0 = now). */
+      cooldownSeconds: number;
+      everyoneCooldownSeconds: number;
+    };
 
 const senderWindowStore = new Map<string, number[]>();
 const pairCooldownStore = new Map<string, number>();
@@ -132,6 +138,7 @@ export async function sendPokeAction(values: { targetUserId: string }): Promise<
     return {
       error: `You're poking too fast. Try again in ${senderRetryAfterSeconds}s.`,
       retryAfterSeconds: senderRetryAfterSeconds,
+      everyone: true,
     };
   }
 
@@ -141,6 +148,8 @@ export async function sendPokeAction(values: { targetUserId: string }): Promise<
 
   return {
     success: true,
+    cooldownSeconds: PER_TARGET_COOLDOWN_SECONDS,
+    everyoneCooldownSeconds: getSenderRetryAfterSeconds(actor.id, nowMs) ?? 0,
     payload: {
       pokeId: randomUUID(),
       fromUserId: actor.id,

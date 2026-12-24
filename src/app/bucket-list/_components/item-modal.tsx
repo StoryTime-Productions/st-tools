@@ -5,7 +5,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { CalendarDays, ExternalLink, MapPin, MessageSquare, Pencil } from "lucide-react";
 import { BucketGallery } from "@/app/bucket-list/_components/bucket-gallery";
-import { EditEventDialog, type EventMember } from "@/app/bucket-list/_components/edit-event-dialog";
+import { BucketItemDialog } from "@/app/bucket-list/_components/bucket-item-dialog";
+import type { BucketViewer } from "@/app/bucket-list/_components/bucket-list-view";
 import { ItemTimeline } from "@/app/bucket-list/_components/item-timeline";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +14,13 @@ import { Button } from "@/components/ui/button";
 import { GoogleDriveIcon } from "@/components/icons/google-drive";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { seasonLabel, statusLabel, type BucketItemView } from "@/lib/bucket-list-core";
+import {
+  canManageItem,
+  doneDay,
+  seasonLabel,
+  statusLabel,
+  type BucketItemView,
+} from "@/lib/bucket-list-core";
 import type { TimelineEntryView } from "@/lib/hangout-timeline-core";
 import { projectInitials } from "@/lib/hub-format";
 import { cn } from "@/lib/utils";
@@ -90,7 +97,7 @@ function DriveLink({ item, className }: { item: BucketItemView; className?: stri
     <Button variant="outline" size="sm" className={cn("gap-2 max-md:h-11", className)} asChild>
       <a href={DRIVE_FOLDER + item.driveFolderId} target="_blank" rel="noopener noreferrer">
         <GoogleDriveIcon className="size-4" />
-        Open in Google Drive
+        Open in Drive
         <ExternalLink aria-hidden="true" className="size-3.5" />
         <span className="sr-only">(opens in a new tab)</span>
       </a>
@@ -98,11 +105,6 @@ function DriveLink({ item, className }: { item: BucketItemView; className?: stri
   );
 }
 
-/**
- * `narrow` is the single-column modal: too little room for a long title beside two buttons, so the
- * buttons sit under it (side by side on desktop, stacked on a phone). In the wide two-column modal
- * they stay beside the title on desktop and drop under it on a phone.
- */
 function Details({
   item,
   narrow,
@@ -111,26 +113,28 @@ function Details({
   editButtonRef,
 }: {
   item: BucketItemView;
+  /** The single-column modal, whose close button is over this column. */
   narrow: boolean;
-  /** An admin looking at a finished event: a pencil by the title opens the event editor. */
+  /** Someone who may change this item: a pencil by the title opens the one editor. */
   canEdit: boolean;
   onEdit: () => void;
   editButtonRef: RefObject<HTMLButtonElement | null>;
 }) {
   const season = seasonLabel(item.season, item.seasonYear);
-  const buttonFit = narrow ? "justify-center md:flex-1" : "max-md:justify-center";
   return (
     <div className="space-y-5 p-5">
+      {/* one column of links at the right edge; where the close button shares it, they start below it */}
       <div
         className={cn(
-          "flex items-start gap-3",
-          narrow ? "flex-col md:pr-8" : "justify-between max-md:flex-col"
+          "flex items-center gap-3",
+          // only the link column has to start below the close button; a lone title just stops short of it
+          item.hangoutId || item.driveFolderId ? (narrow ? "pt-6" : "max-md:pt-6") : "pr-8"
         )}
       >
-        <div className="flex min-w-0 flex-1 items-center gap-2 max-md:pr-9">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <DialogTitle
             tabIndex={-1}
-            className="min-w-0 text-xl leading-snug break-words outline-none"
+            className="min-w-0 text-2xl leading-tight break-words outline-none"
           >
             {item.title}
           </DialogTitle>
@@ -141,8 +145,8 @@ function Details({
               variant="outline"
               size="icon"
               className="size-8 shrink-0 max-md:size-11"
-              aria-label="Edit event"
-              title="Edit event"
+              aria-label="Edit"
+              title="Edit"
               onClick={onEdit}
             >
               <Pencil aria-hidden="true" className="size-4" />
@@ -150,26 +154,18 @@ function Details({
           ) : null}
         </div>
         {item.hangoutId || item.driveFolderId ? (
-          <div
-            className={cn(
-              "flex shrink-0 items-start gap-2",
-              narrow
-                ? "w-full flex-col items-stretch md:flex-row"
-                : "max-md:w-full max-md:flex-col max-md:items-stretch"
-            )}
-          >
-            <DriveLink item={item} className={buttonFit} />
+          <div className="flex shrink-0 flex-col gap-2">
+            <DriveLink item={item} className="justify-start" />
             {item.hangoutId ? (
               <Button
                 variant="outline"
                 size="sm"
-                className={cn("gap-1.5 max-md:h-11", buttonFit)}
+                className="justify-start gap-2 max-md:h-11"
                 asChild
               >
                 <Link href={`/hub/hangouts/${item.hangoutId}`}>
-                  <CalendarDays aria-hidden="true" className="size-3.5" />
+                  <CalendarDays aria-hidden="true" className="size-4" />
                   Open hangout
-                  <ExternalLink aria-hidden="true" className="size-3.5" />
                 </Link>
               </Button>
             ) : null}
@@ -179,15 +175,19 @@ function Details({
       <DialogDescription asChild>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Badge variant="outline">{statusLabel(item.status)}</Badge>
-          {item.doneAt ? <span>{DATE.format(new Date(item.doneAt))}</span> : null}
+          {item.doneAt ? (
+            <span>
+              {DATE.format(new Date(`${doneDay(item.hangoutSlot, item.doneAt)}T12:00:00Z`))}
+              {season ? ` (${season})` : null}
+            </span>
+          ) : null}
           {item.place ? (
             <span className="inline-flex items-center gap-1">
               <MapPin aria-hidden="true" className="size-3.5" />
               {item.place}
             </span>
           ) : null}
-          {season ? <span>{season}</span> : null}
-          {item.suggestedByName ? <span>Suggested by {item.suggestedByName}</span> : null}
+          {season && !item.doneAt ? <span>({season})</span> : null}
         </div>
       </DialogDescription>
 
@@ -245,18 +245,18 @@ const COLUMN_CAP_PHONE = "max-sm:[&>[data-slot=scroll-area-viewport]]:max-h-[cal
 export function ItemModal({
   item,
   timeline,
-  editorMembers = null,
+  viewer,
 }: {
   item: BucketItemView;
   timeline: TimelineEntryView[];
-  /** Given only to an admin looking at a finished event: they get the Edit event button. */
-  editorMembers?: EventMember[] | null;
+  viewer: BucketViewer;
 }) {
   const router = useRouter();
   const pathname = usePathname();
   const [editing, setEditing] = useState(false);
   const editButton = useRef<HTMLButtonElement>(null);
-  const canEdit = Boolean(editorMembers) && item.status === "DONE" && item.hangoutId !== null;
+  // a hangout is edited on its own page; only a plain idea, which has none, is edited here
+  const canEdit = item.hangoutId === null && canManageItem(item, viewer);
   const hasHangout = item.hangoutId !== null;
   const twoColumns = timeline.length > 0;
   // enough to fill a phone screen: timeline entries, stops or photos; anything less is a short sheet
@@ -321,10 +321,10 @@ export function ItemModal({
             </aside>
           ) : null}
         </div>
-        {editing && editorMembers ? (
-          <EditEventDialog
+        {editing ? (
+          <BucketItemDialog
             item={item}
-            members={editorMembers}
+            open
             onOpenChange={(open) => setEditing(open)}
             returnFocusTo={() => editButton.current}
           />

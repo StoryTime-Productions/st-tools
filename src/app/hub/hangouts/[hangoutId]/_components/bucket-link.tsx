@@ -20,7 +20,7 @@ export function BucketLink({
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <ListChecks className="size-4" aria-hidden="true" />
-          Bucket list
+          Touching Grass
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-wrap items-center gap-2">

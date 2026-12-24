@@ -8,6 +8,8 @@ import type { BucketItemView } from "@/lib/bucket-list-core";
 const actionMocks = vi.hoisted(() => ({ saveBucketItemAction: vi.fn() }));
 const toastMocks = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 
+const updateHangout = vi.hoisted(() => vi.fn().mockResolvedValue({ success: true }));
+vi.mock("@/app/actions/hangouts", () => ({ updateHangoutAction: updateHangout }));
 vi.mock("@/app/actions/bucket-list", () => actionMocks);
 vi.mock("sonner", () => ({ toast: toastMocks }));
 // Radix Select needs pointer APIs jsdom lacks; a native select exercises the same handlers
@@ -57,6 +59,10 @@ const existing = (over: Partial<BucketItemView> = {}): BucketItemView => ({
   tags: ["outdoors"],
   discordMessageUrl: null,
   stops: [],
+  hangoutCoverUrl: null,
+  hangoutSlot: null,
+  eventStart: null,
+  eventMinutes: null,
   ...over,
 });
 
@@ -84,7 +90,7 @@ describe("BucketItemDialog (add)", () => {
     await openAdd();
 
     await userEvent.type(screen.getByLabelText("Title"), "Escape room");
-    await userEvent.type(screen.getByLabelText("Notes (optional)"), "the hard one");
+    await userEvent.type(screen.getByLabelText("Description (optional)"), "the hard one");
     await userEvent.click(screen.getByRole("button", { name: "Add item" }));
 
     await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith("Item added"));
@@ -226,14 +232,32 @@ describe("BucketItemDialog (edit)", () => {
     actionMocks.saveBucketItemAction.mockResolvedValue({ success: true });
   });
 
+  it("removes a hangout's thread link when the field is cleared", async () => {
+    render(
+      <BucketItemDialog
+        item={{ ...existing(), hangoutId: "h1" }}
+        threadUrl="https://discord.com/channels/1/2"
+        open
+        onOpenChange={vi.fn()}
+      />
+    );
+    await userEvent.clear(screen.getByLabelText("Discord thread link"));
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(updateHangout).toHaveBeenCalledWith(
+        expect.objectContaining({ hangoutId: "h1", discordThreadUrl: null })
+      )
+    );
+  });
+
   it("starts from the saved item and saves it by id", async () => {
     const onOpenChange = vi.fn();
     render(<BucketItemDialog item={existing()} open onOpenChange={onOpenChange} />);
 
-    expect(screen.getByRole("heading", { name: "Edit item" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Edit" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Add an item" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Title")).toHaveValue("Camping");
-    expect(screen.getByLabelText("Notes (optional)")).toHaveValue("Bring snacks");
+    expect(screen.getByLabelText("Description (optional)")).toHaveValue("Bring snacks");
     expect(screen.getByRole("combobox")).toHaveValue("SUMMER");
     expect(screen.getByLabelText("Year (optional)")).toHaveValue(2027);
     expect(screen.getByRole("button", { name: "Remove tag outdoors" })).toBeVisible();
@@ -242,7 +266,7 @@ describe("BucketItemDialog (edit)", () => {
     await userEvent.type(screen.getByLabelText("Title"), "Camping trip");
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
-    await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith("Item updated"));
+    await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith("Saved"));
     expect(actionMocks.saveBucketItemAction).toHaveBeenCalledWith({
       id: "b1",
       title: "Camping trip",
@@ -299,7 +323,7 @@ describe("BucketItemDialog (edit)", () => {
       />
     );
 
-    expect(screen.getByLabelText("Notes (optional)")).toHaveValue("");
+    expect(screen.getByLabelText("Description (optional)")).toHaveValue("");
     expect(screen.getByRole("combobox")).toHaveValue("none");
     expect(screen.getByLabelText("Year (optional)")).toHaveValue(null);
   });
@@ -340,5 +364,111 @@ describe("BucketItemDialog (reopening an add dialog)", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Add an item" }));
     expect(await screen.findByLabelText("Title")).toHaveValue("");
+  });
+});
+
+describe("BucketItemDialog (an item with a hangout)", () => {
+  const members = [
+    { id: "u1", name: "Maya" },
+    { id: "u2", name: "Priya" },
+  ];
+  const finished = (over: Partial<BucketItemView> = {}) =>
+    existing({
+      status: "DONE",
+      hangoutId: "h1",
+      title: "Movie night",
+      description: "Saw the film",
+      place: "Cinema",
+      eventStart: "21:25",
+      eventMinutes: 155,
+      people: [
+        { id: "u1", name: "Maya", avatarUrl: null, member: true, note: "Drove" },
+        { id: null, name: "Sam", avatarUrl: null, member: false, note: "Rode with Maya" },
+      ],
+      ...over,
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+    actionMocks.saveBucketItemAction.mockResolvedValue({ success: true });
+  });
+
+  it("edits the hangout's description and place in the same window, with no event fields yet", async () => {
+    render(
+      <BucketItemDialog
+        item={existing({ status: "IN_PLAN", hangoutId: "h1", place: "Cabin" })}
+        open
+      />
+    );
+
+    expect(screen.getByLabelText("Description (optional)")).toBeVisible();
+    expect(screen.getByLabelText("Place")).toHaveValue("Cabin");
+    expect(screen.queryByLabelText("Started at")).not.toBeInTheDocument();
+
+    await userEvent.clear(screen.getByLabelText("Place"));
+    await userEvent.type(screen.getByLabelText("Place"), "Lake house");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(actionMocks.saveBucketItemAction).toHaveBeenCalled());
+    const sent = actionMocks.saveBucketItemAction.mock.calls[0][0];
+    expect(sent.place).toBe("Lake house");
+    expect(sent).not.toHaveProperty("event");
+  });
+
+  it("shows when it ran, who came and how each got there, only to an admin with the members", async () => {
+    const { unmount } = render(<BucketItemDialog item={finished()} open />);
+    expect(screen.queryByLabelText("Started at")).not.toBeInTheDocument();
+    unmount();
+
+    render(<BucketItemDialog item={finished()} members={members} open />);
+    expect(screen.getByLabelText("Started at")).toHaveValue("21:25");
+    expect(screen.getByLabelText("Length (minutes)")).toHaveValue(155);
+    expect(screen.getByText(/^Ends at 12:00 a\.m\. \(next day\)/)).toBeVisible();
+    expect(screen.getByRole("checkbox", { name: "Maya" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Priya" })).not.toBeChecked();
+    expect(screen.getByLabelText("How Maya got there and back")).toHaveValue("Drove");
+    expect(screen.getByLabelText("How Sam got there and back")).toHaveValue("Rode with Maya");
+    // an unticked member has no travel note to fill in
+    expect(screen.queryByLabelText("How Priya got there and back")).not.toBeInTheDocument();
+  });
+
+  it("saves the time, length, members and guests with their notes", async () => {
+    render(<BucketItemDialog item={finished()} members={members} open />);
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Priya" }));
+    await userEvent.type(screen.getByLabelText("How Priya got there and back"), "Met us there");
+    await userEvent.type(screen.getByLabelText("New guest"), "Tracey");
+    await userEvent.click(screen.getByRole("button", { name: "Add guest" }));
+    await userEvent.type(screen.getByLabelText("How Tracey got there and back"), "Walked");
+    await userEvent.click(screen.getByRole("button", { name: "Remove guest Sam" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(actionMocks.saveBucketItemAction).toHaveBeenCalled());
+    expect(actionMocks.saveBucketItemAction.mock.calls[0][0]).toMatchObject({
+      id: "b1",
+      place: "Cinema",
+      event: {
+        startTime: "21:25",
+        minutes: 155,
+        members: [
+          { userId: "u1", note: "Drove" },
+          { userId: "u2", note: "Met us there" },
+        ],
+        guests: [{ name: "Tracey", note: "Walked" }],
+      },
+    });
+  });
+
+  it("does not offer a season on a finished event", () => {
+    render(<BucketItemDialog item={finished()} members={members} open />);
+    expect(screen.queryByLabelText("Season (optional)")).not.toBeInTheDocument();
   });
 });

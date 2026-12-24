@@ -33,7 +33,7 @@ describe("BucketListLayout", () => {
     expect(redirect).toHaveBeenCalledWith("/auth/sign-in");
   });
 
-  it("renders the workspace shell with the ST-uff navigation", async () => {
+  it("renders the workspace shell with the Touching Grass navigation", async () => {
     const { default: BucketListLayout, getCurrentUser, workspaceShell } = await loadLayoutModule();
     getCurrentUser.mockResolvedValueOnce({
       id: "11111111-1111-4111-8111-111111111111",
@@ -46,7 +46,7 @@ describe("BucketListLayout", () => {
     render(await BucketListLayout({ children: <div>List content</div> }));
 
     expect(workspaceShell).toHaveBeenCalledWith(
-      expect.objectContaining({ activeNav: "bucket-list", title: "ST-uff" }),
+      expect.objectContaining({ activeNav: "bucket-list", title: "Touching Grass" }),
       undefined
     );
     expect(screen.getByText("List content")).toBeInTheDocument();
