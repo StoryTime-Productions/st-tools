@@ -193,7 +193,7 @@ export function CommuteMap({ data, hasKey }: { data: MapData; hasKey: boolean })
         }
       }
       if (points.length > 0) map.fitBounds(points, { padding: [24, 24] });
-      else map.setView([43.65, -79.38], 10);
+      else map.setView([45.5019, -73.5674], 11); // Montreal
       for (const [line, label] of tabbable) focusable(line, label);
     });
     return () => {

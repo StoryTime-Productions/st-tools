@@ -116,6 +116,8 @@ describe("sendPokeAction", () => {
 
     expect(result).toEqual({
       success: true,
+      cooldownSeconds: 5,
+      everyoneCooldownSeconds: 0,
       payload: {
         pokeId: expect.stringMatching(
           /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -197,6 +199,7 @@ describe("sendPokeAction", () => {
     expect(blocked).toEqual({
       error: "You're poking too fast. Try again in 60s.",
       retryAfterSeconds: 60,
+      everyone: true,
     });
   });
 

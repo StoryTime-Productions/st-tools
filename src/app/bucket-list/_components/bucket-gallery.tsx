@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Images } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Images } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Dialog,
   DialogContent,
@@ -26,7 +27,7 @@ const MESSAGES = {
 const photoUrl = (id: string, size: "thumb" | "full") =>
   `/api/bucket-list/photos/${id}?size=${size}`;
 
-/** A Done item's Drive photos: a toggle, a thumbnail grid, and a lightbox. Loads only when opened. */
+/** A Done item's Drive photos: a collapsible section, a thumbnail grid, and a lightbox. Loads only when opened. */
 export function BucketGallery({
   itemId,
   itemTitle,
@@ -34,7 +35,7 @@ export function BucketGallery({
 }: {
   itemId: string;
   itemTitle: string;
-  /** How many photos the folder holds, when the page already looked; shown on the toggle. */
+  /** How many photos the folder holds, when the page already looked; shown in the heading. */
   photoCount?: number | null;
 }) {
   const [shown, setShown] = useState(false);
@@ -78,20 +79,19 @@ export function BucketGallery({
   }
 
   return (
-    <div className="space-y-2">
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        aria-expanded={shown}
-        className="max-sm:h-11"
-        onClick={() => setShown((open) => !open)}
-      >
-        <Images aria-hidden="true" />
-        {shown ? "Hide photos" : photoCount ? `Photos (${photoCount})` : "Photos"}
-      </Button>
+    <Collapsible open={shown} onOpenChange={setShown} className="border-y">
+      <h3>
+        <CollapsibleTrigger className="group focus-visible:ring-ring/50 flex min-h-11 w-full items-center gap-2 text-sm font-semibold outline-none focus-visible:ring-[3px]">
+          <Images aria-hidden="true" className="size-4" />
+          {photoCount ? `Photos (${photoCount})` : "Photos"}
+          <ChevronDown
+            aria-hidden="true"
+            className="ml-auto size-4 transition-transform group-data-[state=open]:rotate-180"
+          />
+        </CollapsibleTrigger>
+      </h3>
 
-      {shown ? (
+      <CollapsibleContent className="pb-3">
         <div aria-live="polite">
           {loaded.state === "loading" ? (
             <p className="text-muted-foreground text-sm">Loading photos...</p>
@@ -143,7 +143,7 @@ export function BucketGallery({
             </div>
           )}
         </div>
-      ) : null}
+      </CollapsibleContent>
 
       <Dialog open={current != null} onOpenChange={(open) => !open && setViewing(null)}>
         <DialogContent
@@ -185,6 +185,6 @@ export function BucketGallery({
           ) : null}
         </DialogContent>
       </Dialog>
-    </div>
+    </Collapsible>
   );
 }

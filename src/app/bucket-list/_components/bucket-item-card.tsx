@@ -68,8 +68,8 @@ export function BucketItemCard({
   const menuButton = useRef<HTMLButtonElement>(null);
   const done = item.status === "DONE";
   const canManage = canManageItem(item, viewer);
-  // an item with a hangout is edited by an admin, in the same editor that changes the hangout
-  const canEdit = canManage && (item.hangoutId === null || viewer.role === "ADMIN");
+  // a hangout is edited only on its own page
+  const canEdit = canManage && item.hangoutId === null;
   // only an admin turns a To do item into a hangout; nobody moves an item between columns by hand
   const canPlan = viewer.role === "ADMIN" && item.status === "TODO";
   const StatusIcon = STATUS_ICON[item.status];

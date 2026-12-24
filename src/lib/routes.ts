@@ -142,6 +142,8 @@ const TRANSIT = {
   destLon: true,
 } as const;
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
 /** Plan every transit rider's trip for a scheduled hangout and store it on their row. */
 export async function recomputeTransit(hangoutId: string) {
   const hangout = await prisma.hangout.findUnique({
@@ -166,7 +168,7 @@ export async function recomputeTransit(hangoutId: string) {
 
 /** Route every car of a scheduled hangout both ways and store the result on the car. */
 // ponytail: re-routes every car on any change (2 calls per car); go per-car if the 2,500/day quota bites.
-export async function recomputeRoutes(hangoutId: string) {
+export async function recomputeRoutes(hangoutId: string, { past = false } = {}) {
   const hangout = await prisma.hangout.findUnique({
     where: { id: hangoutId },
     select: {
@@ -203,20 +205,26 @@ export async function recomputeRoutes(hangoutId: string) {
     },
   });
   if (hangout?.status !== HangoutStatus.SCHEDULED || !hangout.startSlot) return;
-  if (hangout.backfilledAt) return;
+  // a past hangout is routed once, when it is written; later changes leave it as it was
+  if (hangout.backfilledAt && !past) return;
 
   const { startDay, instant, placed, first, last } = placeStops(hangout.startSlot, hangout.stops);
+  // the router refuses times in the past: ask for the same weekday and clock time in a coming week
+  const shift = past ? Math.ceil((Date.now() - instant(0).getTime()) / WEEK_MS + 1) * WEEK_MS : 0;
+  const asked = (minutes: number) => new Date(instant(minutes).getTime() + shift);
 
   // Forecast at the arrival stop for the way there and at the last stop's end for the way home.
-  const [thereWeather, backWeather] = first
-    ? await getStopWeather(startDay, [
-        { lat: first.point.lat, lon: first.point.lon, at: first.at, durationMinutes: 1 },
-        { lat: last.point.lat, lon: last.point.lon, at: last.end, durationMinutes: 1 },
-      ])
-    : [];
+  const [thereWeather, backWeather] =
+    first && !past
+      ? await getStopWeather(startDay, [
+          { lat: first.point.lat, lon: first.point.lon, at: first.at, durationMinutes: 1 },
+          { lat: last.point.lat, lon: last.point.lon, at: last.end, durationMinutes: 1 },
+        ])
+      : [];
 
   for (const car of hangout.cars) {
-    const routed = await routeCar(car, first, last, instant);
+    // nobody to pick up on a past hangout still means the driver drove there and back
+    const routed = shifted(await routeCar(car, first, last, asked, past), -shift);
     const schedule: CarSchedule =
       "error" in routed
         ? routed
@@ -234,8 +242,9 @@ export async function recomputeRoutes(hangoutId: string) {
     });
   }
 
-  await routeStops(hangoutId, placed, instant);
-  await routeTransits(hangout.transit, first, last, instant);
+  await routeStops(hangoutId, placed, asked);
+  // a past hangout keeps the commute it was written with
+  if (!past) await routeTransits(hangout.transit, first, last, instant);
 }
 
 /** Drive between the located stops, as stored on `hangouts.stopRoute` for the map's between-stops phase. */
@@ -336,11 +345,29 @@ function waypointsFor(
   return [...waypoints.values()];
 }
 
+/** The same schedule with every clock time moved by `ms`; paths are left alone. */
+function shifted(schedule: CarSchedule, ms: number): CarSchedule {
+  if (!ms || "error" in schedule) return schedule;
+  const move = (iso: string) => new Date(Date.parse(iso) + ms).toISOString();
+  const trip = (t: Trip): Trip => ({
+    ...t,
+    start: move(t.start),
+    end: move(t.end),
+    stops: Object.fromEntries(Object.entries(t.stops).map(([id, at]) => [id, move(at)])),
+  });
+  return {
+    ...schedule,
+    ...(schedule.there && { there: trip(schedule.there) }),
+    ...(schedule.back && { back: trip(schedule.back) }),
+  };
+}
+
 async function routeCar(
   car: RoutableCar,
   first: { point: Point; at: number } | undefined,
   last: { point: Point; end: number } | undefined,
-  instant: (minutes: number) => Date
+  instant: (minutes: number) => Date,
+  direct = false
 ): Promise<CarSchedule> {
   if (!first || !last) return { error: "No stop has an address on the map" };
   const origin =
@@ -357,7 +384,7 @@ async function routeCar(
   const trip = (
     waypoints: { point: Point; riders: string[] }[],
     route: (points: Point[]) => ReturnType<typeof routeVia>
-  ) => (waypoints.length ? route(waypoints.map((w) => w.point)) : Promise.resolve(null));
+  ) => (waypoints.length || direct ? route(waypoints.map((w) => w.point)) : Promise.resolve(null));
   const [there, back] = await Promise.all([
     trip(pickups, (points) =>
       routeVia(origin, points, first.point, { arriveAt: instant(first.at) })

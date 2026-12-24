@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { canManageItem, parseBucketInput } from "@/lib/bucket-list-core";
+import { listFolderPhotos } from "@/lib/drive";
 import { commitEventEdit, eventDetailsSchema, memberNamesFor } from "@/lib/event-edit";
 import { getCurrentUser } from "@/lib/get-current-user";
 import { EVENT_SELECT, EventEditError, type LoadedEvent } from "@/lib/past-event";
@@ -183,6 +184,44 @@ export async function deleteBucketItemAction(id: string): Promise<BucketActionRe
     prisma.hangout.deleteMany({ where: { bucketItemId: id } }),
     prisma.bucketItem.delete({ where: { id } }),
   ]);
+  refresh();
+  return { success: true };
+}
+
+const cardPhotoSchema = z.object({
+  itemId: idSchema,
+  photoId: z.string().min(1).max(200).nullable(),
+});
+
+/** Pins which of a Done item's Drive photos is on its card; null goes back to the first one. */
+export async function setCardPhotoAction(
+  itemId: string,
+  photoId: string | null
+): Promise<BucketActionResult> {
+  const user = await getCurrentUser();
+  if (user?.role !== "ADMIN") return { error: "Only an admin can choose the card photo." };
+  const parsed = cardPhotoSchema.safeParse({ itemId, photoId });
+  if (!parsed.success) return { error: "Invalid photo" };
+
+  const item = await prisma.bucketItem.findUnique({
+    where: { id: parsed.data.itemId },
+    select: { status: true, driveFolderId: true },
+  });
+  if (item?.status !== "DONE" || !item.driveFolderId) {
+    return { error: "Only a finished hangout with a photo folder has a card photo." };
+  }
+  // only a photo from this hangout's own folder may be pinned
+  if (parsed.data.photoId !== null) {
+    const listed = await listFolderPhotos(item.driveFolderId);
+    if (listed.state !== "ok" || !listed.photos.some((p) => p.id === parsed.data.photoId)) {
+      return { error: "That photo is not in this hangout's folder." };
+    }
+  }
+
+  await prisma.bucketItem.update({
+    where: { id: parsed.data.itemId },
+    data: { coverFileId: parsed.data.photoId },
+  });
   refresh();
   return { success: true };
 }

@@ -11,7 +11,7 @@ export default async function BucketListLayout({ children }: { children: ReactNo
   }
 
   return (
-    <WorkspaceShell user={user} activeNav="bucket-list" title="ST-uff">
+    <WorkspaceShell user={user} activeNav="bucket-list" title="Touching Grass">
       {children}
     </WorkspaceShell>
   );
