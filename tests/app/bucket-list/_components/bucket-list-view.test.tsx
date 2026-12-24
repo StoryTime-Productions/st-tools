@@ -37,6 +37,8 @@ const item = (id: string, status: BucketItemView["status"]): BucketItemView => (
   stops: [],
   hangoutCoverUrl: null,
   hangoutSlot: null,
+  eventStart: null,
+  eventMinutes: null,
 });
 
 const viewer = { id: "u1", role: "MEMBER" as const };

@@ -49,6 +49,7 @@ function GuestLine({ guest, of }: { guest: Guest; of?: string }) {
       {guest.rodeWith ? (
         <span className="text-muted-foreground">Rode in {guest.rodeWith}&apos;s car</span>
       ) : null}
+      {guest.note ? <span className="text-muted-foreground">{guest.note}</span> : null}
     </li>
   );
 }

@@ -66,6 +66,8 @@ const item = (over: Partial<BucketItemView> = {}): BucketItemView => ({
   stops: [],
   hangoutCoverUrl: null,
   hangoutSlot: null,
+  eventStart: null,
+  eventMinutes: null,
   ...over,
 });
 
@@ -149,6 +151,25 @@ describe("BucketItemCard", () => {
     expect(
       screen.getByRole("link", { name: /Collecting availability\s*·\s*Camping/ })
     ).toBeInTheDocument();
+  });
+
+  it("shows the hangout's description and place instead of the item's notes", () => {
+    render(
+      <BucketItemCard
+        item={item({
+          status: "IN_PLAN",
+          notes: "old idea",
+          description: "Bring a jacket",
+          hangoutId: "h1",
+          place: "Lake house",
+        })}
+        viewer={owner}
+      />
+    );
+
+    expect(screen.getByText("Bring a jacket")).toBeVisible();
+    expect(screen.queryByText("old idea")).not.toBeInTheDocument();
+    expect(screen.getByText("Lake house")).toBeVisible();
   });
 
   it("opens the item modal from the title of any card, linked to a hangout or not", () => {

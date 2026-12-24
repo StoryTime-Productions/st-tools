@@ -30,6 +30,8 @@ export interface BucketPerson {
   avatarUrl: string | null;
   /** Has a profile; everyone else on the event is a guest. */
   member: boolean;
+  /** How they got there and back, in words (a past event); null when nobody wrote it. */
+  note: string | null;
 }
 
 /** One stop of the item's hangout for the modal's read-only summary: when (as text) and for how long. */
@@ -77,6 +79,10 @@ export interface BucketItemView {
   hangoutCoverUrl: string | null;
   /** The hangout's start (`YYYY-MM-DDTHH:mm`); null without a date or a hangout. */
   hangoutSlot: string | null;
+  /** The hangout's start clock time ("HH:mm"), for the event editor; null without a date. */
+  eventStart: string | null;
+  /** How long its main (first non-commute) stop lasts, in minutes; null without one. */
+  eventMinutes: number | null;
 }
 
 const NOTE_META_LINE = /^\s*(where|with):/i;

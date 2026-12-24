@@ -5,7 +5,11 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { CalendarDays, ExternalLink, MapPin, MessageSquare, Pencil } from "lucide-react";
 import { BucketGallery } from "@/app/bucket-list/_components/bucket-gallery";
-import { EditEventDialog, type EventMember } from "@/app/bucket-list/_components/edit-event-dialog";
+import {
+  BucketItemDialog,
+  type EventMember,
+} from "@/app/bucket-list/_components/bucket-item-dialog";
+import type { BucketViewer } from "@/app/bucket-list/_components/bucket-list-view";
 import { ItemTimeline } from "@/app/bucket-list/_components/item-timeline";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +17,12 @@ import { Button } from "@/components/ui/button";
 import { GoogleDriveIcon } from "@/components/icons/google-drive";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { seasonLabel, statusLabel, type BucketItemView } from "@/lib/bucket-list-core";
+import {
+  canManageItem,
+  seasonLabel,
+  statusLabel,
+  type BucketItemView,
+} from "@/lib/bucket-list-core";
 import type { TimelineEntryView } from "@/lib/hangout-timeline-core";
 import { projectInitials } from "@/lib/hub-format";
 import { cn } from "@/lib/utils";
@@ -112,7 +121,7 @@ function Details({
 }: {
   item: BucketItemView;
   narrow: boolean;
-  /** An admin looking at a finished event: a pencil by the title opens the event editor. */
+  /** Someone who may change this item: a pencil by the title opens the one editor. */
   canEdit: boolean;
   onEdit: () => void;
   editButtonRef: RefObject<HTMLButtonElement | null>;
@@ -141,8 +150,8 @@ function Details({
               variant="outline"
               size="icon"
               className="size-8 shrink-0 max-md:size-11"
-              aria-label="Edit event"
-              title="Edit event"
+              aria-label="Edit"
+              title="Edit"
               onClick={onEdit}
             >
               <Pencil aria-hidden="true" className="size-4" />
@@ -245,18 +254,22 @@ const COLUMN_CAP_PHONE = "max-sm:[&>[data-slot=scroll-area-viewport]]:max-h-[cal
 export function ItemModal({
   item,
   timeline,
-  editorMembers = null,
+  viewer,
+  members = null,
 }: {
   item: BucketItemView;
   timeline: TimelineEntryView[];
-  /** Given only to an admin looking at a finished event: they get the Edit event button. */
-  editorMembers?: EventMember[] | null;
+  viewer: BucketViewer;
+  /** Every member, for an admin, so the editor can correct who came. */
+  members?: EventMember[] | null;
 }) {
   const router = useRouter();
   const pathname = usePathname();
   const [editing, setEditing] = useState(false);
   const editButton = useRef<HTMLButtonElement>(null);
-  const canEdit = Boolean(editorMembers) && item.status === "DONE" && item.hangoutId !== null;
+  // an item with a hangout is an admin's to edit; a plain idea is its suggester's too
+  const canEdit =
+    canManageItem(item, viewer) && (item.hangoutId === null || viewer.role === "ADMIN");
   const hasHangout = item.hangoutId !== null;
   const twoColumns = timeline.length > 0;
   // enough to fill a phone screen: timeline entries, stops or photos; anything less is a short sheet
@@ -321,10 +334,11 @@ export function ItemModal({
             </aside>
           ) : null}
         </div>
-        {editing && editorMembers ? (
-          <EditEventDialog
+        {editing ? (
+          <BucketItemDialog
             item={item}
-            members={editorMembers}
+            members={members}
+            open
             onOpenChange={(open) => setEditing(open)}
             returnFocusTo={() => editButton.current}
           />

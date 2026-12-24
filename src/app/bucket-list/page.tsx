@@ -19,13 +19,12 @@ export default async function BucketListPage({
   const open = itemId
     ? BUCKET_STATUSES.flatMap((status) => grouped[status]).find((item) => item.id === itemId)
     : undefined;
-  // only an admin can edit a finished event, so only then is the member list needed
-  const editable = user.role === "ADMIN" && open?.status === "DONE" && open.hangoutId !== null;
+  // only an admin can edit a finished event, so only an admin needs the member list
+  const members = user.role === "ADMIN" ? await getMemberOptions() : null;
   const modal = open
     ? {
         item: open,
         timeline: await getItemTimeline(open.id),
-        members: editable ? await getMemberOptions() : null,
       }
     : null;
 
@@ -33,6 +32,7 @@ export default async function BucketListPage({
     <BucketListView
       grouped={grouped}
       viewer={{ id: user.id, role: user.role }}
+      members={members}
       modal={modal}
       missingItem={Boolean(itemId) && !open}
     />

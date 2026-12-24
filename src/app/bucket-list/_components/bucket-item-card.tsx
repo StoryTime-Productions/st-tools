@@ -8,6 +8,7 @@ import {
   CalendarPlus,
   CheckCircle2,
   Circle,
+  MapPin,
   MoreHorizontal,
   Pencil,
   Sun,
@@ -16,7 +17,10 @@ import {
 import { toast } from "sonner";
 import { deleteBucketItemAction } from "@/app/actions/bucket-list";
 import type { BucketViewer } from "@/app/bucket-list/_components/bucket-list-view";
-import { BucketItemDialog } from "@/app/bucket-list/_components/bucket-item-dialog";
+import {
+  BucketItemDialog,
+  type EventMember,
+} from "@/app/bucket-list/_components/bucket-item-dialog";
 import { DoneCard } from "@/app/bucket-list/_components/done-card";
 import { HangoutDialog } from "@/app/hub/_components/hangout-dialog";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -46,7 +50,16 @@ const STATUS_ICON: Record<BucketStatus, typeof Circle> = {
   DONE: CheckCircle2,
 };
 
-export function BucketItemCard({ item, viewer }: { item: BucketItemView; viewer: BucketViewer }) {
+export function BucketItemCard({
+  item,
+  viewer,
+  members = null,
+}: {
+  item: BucketItemView;
+  viewer: BucketViewer;
+  /** Every member, for an admin, so the one editor can correct a finished event. */
+  members?: EventMember[] | null;
+}) {
   const [isPending, startTransition] = useTransition();
   const [editing, setEditing] = useState(false);
   const [planning, setPlanning] = useState(false);
@@ -55,6 +68,8 @@ export function BucketItemCard({ item, viewer }: { item: BucketItemView; viewer:
   const menuButton = useRef<HTMLButtonElement>(null);
   const done = item.status === "DONE";
   const canManage = canManageItem(item, viewer);
+  // an item with a hangout is edited by an admin, in the same editor that changes the hangout
+  const canEdit = canManage && (item.hangoutId === null || viewer.role === "ADMIN");
   // only an admin turns a To do item into a hangout; nobody moves an item between columns by hand
   const canPlan = viewer.role === "ADMIN" && item.status === "TODO";
   const StatusIcon = STATUS_ICON[item.status];
@@ -118,12 +133,14 @@ export function BucketItemCard({ item, viewer }: { item: BucketItemView; viewer:
                 Plan a hangout
               </DropdownMenuItem>
             ) : null}
+            {canEdit ? (
+              <DropdownMenuItem className="max-md:min-h-11" onSelect={() => setEditing(true)}>
+                <Pencil aria-hidden="true" />
+                Edit
+              </DropdownMenuItem>
+            ) : null}
             {canManage ? (
               <>
-                <DropdownMenuItem className="max-md:min-h-11" onSelect={() => setEditing(true)}>
-                  <Pencil aria-hidden="true" />
-                  Edit
-                </DropdownMenuItem>
                 <DropdownMenuItem
                   variant="destructive"
                   className="max-md:min-h-11"
@@ -137,7 +154,14 @@ export function BucketItemCard({ item, viewer }: { item: BucketItemView; viewer:
           </DropdownMenuContent>
         </DropdownMenu>
         {/* mounted only while open, so every open starts from the saved item */}
-        {editing ? <BucketItemDialog item={item} open onOpenChange={handleEditOpenChange} /> : null}
+        {editing ? (
+          <BucketItemDialog
+            item={item}
+            members={members}
+            open
+            onOpenChange={handleEditOpenChange}
+          />
+        ) : null}
         {planning ? (
           <HangoutDialog
             open
@@ -181,8 +205,16 @@ export function BucketItemCard({ item, viewer }: { item: BucketItemView; viewer:
             {item.title}
           </Link>
         </h3>
-        {item.notes ? (
-          <p className="text-sm leading-6 break-words whitespace-pre-line">{item.notes}</p>
+        {(item.description ?? item.notes) ? (
+          <p className="text-sm leading-6 break-words whitespace-pre-line">
+            {item.description ?? item.notes}
+          </p>
+        ) : null}
+        {item.hangoutId && item.place ? (
+          <p className="text-muted-foreground flex items-center gap-1.5 text-sm break-words">
+            <MapPin aria-hidden="true" className="size-3.5 shrink-0" />
+            {item.place}
+          </p>
         ) : null}
         {item.hangoutId ? (
           <Link

@@ -37,9 +37,12 @@ const itemInclude = {
       },
       attendees: {
         where: { status: "GOING" as const },
-        select: { user: { select: { id: true, name: true, email: true, avatarUrl: true } } },
+        select: {
+          commute: true,
+          user: { select: { id: true, name: true, email: true, avatarUrl: true } },
+        },
       },
-      guests: { select: { name: true }, orderBy: { createdAt: "asc" as const } },
+      guests: { select: { name: true, commute: true }, orderBy: { createdAt: "asc" as const } },
     },
   },
   tags: { select: { name: true }, orderBy: { name: "asc" as const } },
@@ -68,9 +71,10 @@ type ItemRow = {
     startSlot: string | null;
     stops: { durationMinutes: number; arriveBy: string | null; type: string; title: string }[];
     attendees: {
+      commute: string | null;
       user: { id: string; name: string | null; email: string; avatarUrl: string | null };
     }[];
-    guests: { name: string }[];
+    guests: { name: string; commute: string | null }[];
   }[];
   tags: { name: string }[];
 };
@@ -78,17 +82,19 @@ type ItemRow = {
 function peopleOf(hangout: ItemRow["hangouts"][number] | null): BucketPerson[] {
   if (!hangout) return [];
   return [
-    ...hangout.attendees.map(({ user }) => ({
+    ...hangout.attendees.map(({ user, commute }) => ({
       id: user.id,
       name: user.name ?? user.email.split("@")[0],
       avatarUrl: user.avatarUrl,
       member: true,
+      note: commute,
     })),
     ...hangout.guests.map((guest) => ({
       id: null,
       name: guest.name,
       avatarUrl: null,
       member: false,
+      note: guest.commute,
     })),
   ];
 }
@@ -116,9 +122,11 @@ function toView(row: ItemRow): BucketItemView {
   // a Done item's season and year are not chosen: they follow the day the hangout happened
   const day = row.status === "DONE" ? doneDay(hangout?.startSlot ?? null, row.doneAt) : null;
   const auto = day ? seasonOfDay(day) : null;
+  const mainStop = hangout?.stops.find((stop) => stop.type !== "COMMUTE");
   return {
     id: row.id,
-    title: row.title,
+    // once there is a hangout it owns the name: that is what the cards and the editor show
+    title: hangout?.title ?? row.title,
     notes: row.notes,
     status: row.status,
     season: auto?.season ?? row.season,
@@ -142,6 +150,8 @@ function toView(row: ItemRow): BucketItemView {
     stops: stopsOf(hangout),
     hangoutCoverUrl: hangout?.coverImageUrl ?? null,
     hangoutSlot: hangout?.startSlot ?? null,
+    eventStart: hangout?.startSlot?.slice(11, 16) ?? null,
+    eventMinutes: mainStop?.durationMinutes ?? null,
   };
 }
 

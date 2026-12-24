@@ -29,10 +29,13 @@ const item = (over: Partial<BucketItemView> = {}): BucketItemView => ({
   stops: [],
   hangoutCoverUrl: null,
   hangoutSlot: null,
+  eventStart: null,
+  eventMinutes: null,
   ...over,
 });
 
 const person = (name: string, member = false) => ({
+  note: null,
   id: member ? `m-${name}` : null,
   name,
   avatarUrl: null,

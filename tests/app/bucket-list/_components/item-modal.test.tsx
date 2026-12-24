@@ -7,7 +7,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace }),
   usePathname: () => "/bucket-list",
 }));
-vi.mock("@/app/actions/hangouts", () => ({ updatePastEventAction: vi.fn() }));
+vi.mock("@/app/actions/bucket-list", () => ({ saveBucketItemAction: vi.fn() }));
 vi.mock("@/app/bucket-list/_components/bucket-gallery", () => ({
   BucketGallery: () => <div>gallery</div>,
 }));
@@ -35,8 +35,8 @@ const item: BucketItemView = {
   place: "Jack Astor's",
   description: "A long dinner.",
   people: [
-    { id: "u1", name: "Nirav Patel", avatarUrl: null, member: true },
-    { id: null, name: "Guest One", avatarUrl: null, member: false },
+    { id: "u1", name: "Nirav Patel", avatarUrl: null, member: true, note: null },
+    { id: null, name: "Guest One", avatarUrl: null, member: false, note: null },
   ],
   doneAt: new Date("2026-12-12T23:00:00Z"),
   createdAt: new Date("2026-12-01T00:00:00Z"),
@@ -45,6 +45,8 @@ const item: BucketItemView = {
   stops: [],
   hangoutCoverUrl: null,
   hangoutSlot: null,
+  eventStart: null,
+  eventMinutes: null,
 };
 
 const entry = (over: Partial<TimelineEntryView>): TimelineEntryView => ({
@@ -58,6 +60,8 @@ const entry = (over: Partial<TimelineEntryView>): TimelineEntryView => ({
   detail: null,
   ...over,
 });
+
+const admin = { id: "u1", role: "ADMIN" as const };
 
 describe("ItemModal", () => {
   // the scroll area measures itself; jsdom has no ResizeObserver
@@ -73,7 +77,7 @@ describe("ItemModal", () => {
   });
 
   it("shows the item, its people, the hangout link and the gallery", () => {
-    render(<ItemModal item={item} timeline={[]} />);
+    render(<ItemModal viewer={admin} item={item} timeline={[]} />);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByText("Winter Dinner Catch-Up")).toBeVisible();
     expect(screen.getByText("A long dinner.")).toBeVisible();
@@ -88,6 +92,7 @@ describe("ItemModal", () => {
   it("lists entries with a Discord link on the bot's posts and expandable changes", async () => {
     render(
       <ItemModal
+        viewer={admin}
         item={item}
         timeline={[
           entry({
@@ -116,20 +121,20 @@ describe("ItemModal", () => {
   });
 
   it("says so when nothing has happened and closes back to the list", async () => {
-    render(<ItemModal item={item} timeline={[]} />);
+    render(<ItemModal viewer={admin} item={item} timeline={[]} />);
     expect(screen.getAllByText(/Nothing has happened yet/).length).toBeGreaterThan(0);
     await userEvent.keyboard("{Escape}");
     expect(replace).toHaveBeenCalledWith("/bucket-list", { scroll: false });
   });
 
   it("puts focus on the title when it opens", () => {
-    render(<ItemModal item={item} timeline={[]} />);
+    render(<ItemModal viewer={admin} item={item} timeline={[]} />);
     expect(screen.getByRole("heading", { name: "Winter Dinner Catch-Up" })).toHaveFocus();
     expect(screen.getByRole("dialog", { name: "Winter Dinner Catch-Up" })).toBeVisible();
   });
 
   it("is a single column without a timeline when the item has no hangout", () => {
-    render(<ItemModal item={{ ...item, hangoutId: null }} timeline={[]} />);
+    render(<ItemModal viewer={admin} item={{ ...item, hangoutId: null }} timeline={[]} />);
     expect(screen.getByText("Winter Dinner Catch-Up")).toBeVisible();
     expect(screen.queryByText("Timeline")).not.toBeInTheDocument();
     expect(screen.queryByText(/Nothing has happened yet/)).not.toBeInTheDocument();
@@ -138,6 +143,7 @@ describe("ItemModal", () => {
   it("shows who suggested it, its tags and a link to the Discord post", () => {
     render(
       <ItemModal
+        viewer={admin}
         item={{
           ...item,
           status: "TODO",
@@ -160,7 +166,7 @@ describe("ItemModal", () => {
   });
 
   it("leaves out the suggester, tags and Discord link when there are none", () => {
-    render(<ItemModal item={item} timeline={[]} />);
+    render(<ItemModal viewer={admin} item={item} timeline={[]} />);
     expect(screen.queryByText(/Suggested by/)).not.toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Tags" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Discord post/ })).not.toBeInTheDocument();
@@ -168,7 +174,7 @@ describe("ItemModal", () => {
   });
 
   it("links to the event's Google Drive folder, in a new tab, beside the hangout link", () => {
-    render(<ItemModal item={item} timeline={[]} />);
+    render(<ItemModal viewer={admin} item={item} timeline={[]} />);
     const drive = screen.getByRole("link", { name: /Open in Google Drive/ });
     expect(drive).toHaveAttribute("href", "https://drive.google.com/drive/folders/f1");
     expect(drive).toHaveAttribute("target", "_blank");
@@ -182,64 +188,69 @@ describe("ItemModal", () => {
   });
 
   it("offers the Drive link without a hangout, and leaves it out when there is no folder", () => {
-    const { unmount } = render(<ItemModal item={{ ...item, hangoutId: null }} timeline={[]} />);
+    const { unmount } = render(
+      <ItemModal viewer={admin} item={{ ...item, hangoutId: null }} timeline={[]} />
+    );
     expect(screen.getByRole("link", { name: /Open in Google Drive/ })).toBeVisible();
     expect(screen.queryByRole("link", { name: /Open hangout/ })).not.toBeInTheDocument();
     unmount();
 
-    render(<ItemModal item={{ ...item, driveFolderId: null }} timeline={[]} />);
+    render(<ItemModal viewer={admin} item={{ ...item, driveFolderId: null }} timeline={[]} />);
     expect(screen.queryByRole("link", { name: /Open in Google Drive/ })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Open hangout/ })).toBeVisible();
   });
 
-  describe("Edit event (admins, finished events)", () => {
+  describe("Edit (the one editor)", () => {
     const members = [
       { id: "u1", name: "Nirav Patel" },
       { id: "u2", name: "Ann" },
     ];
 
     it("puts a labelled pencil button beside the title, not among the link buttons", () => {
-      render(<ItemModal item={item} timeline={[]} editorMembers={members} />);
-      const pencil = screen.getByRole("button", { name: "Edit event" });
+      render(<ItemModal viewer={admin} item={item} timeline={[]} members={members} />);
+      const pencil = screen.getByRole("button", { name: "Edit" });
       const title = screen.getByRole("heading", { name: "Winter Dinner Catch-Up" });
       expect(pencil.parentElement).toBe(title.parentElement);
-      expect(pencil).toHaveAttribute("title", "Edit event");
+      expect(pencil).toHaveAttribute("title", "Edit");
     });
 
-    it("gives an admin the button, which opens the editor with the saved event", async () => {
-      render(<ItemModal item={item} timeline={[]} editorMembers={members} />);
-      const button = screen.getByRole("button", { name: "Edit event" });
+    it("opens the one editor with the saved event, and gives focus back on close", async () => {
+      render(<ItemModal viewer={admin} item={item} timeline={[]} members={members} />);
+      const button = screen.getByRole("button", { name: "Edit" });
       await userEvent.click(button);
-      const dialog = await screen.findByRole("dialog", { name: "Edit event" });
+      const dialog = await screen.findByRole("dialog", { name: "Edit" });
       expect(within(dialog).getByLabelText("Place")).toHaveValue("Jack Astor's");
       expect(within(dialog).getByRole("checkbox", { name: "Nirav Patel" })).toBeChecked();
       expect(within(dialog).getByRole("checkbox", { name: "Ann" })).not.toBeChecked();
       expect(within(dialog).getByRole("button", { name: "Remove guest Guest One" })).toBeVisible();
 
       await userEvent.keyboard("{Escape}");
-      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit event" })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit" })).toBeNull());
       await waitFor(() => expect(button).toHaveFocus());
     });
 
-    it("does not offer it to anyone else, or for an event that is not finished", () => {
-      const { rerender } = render(<ItemModal item={item} timeline={[]} />);
-      expect(screen.queryByRole("button", { name: "Edit event" })).not.toBeInTheDocument();
+    it("offers it to an admin for any item, and to others only for a plain idea they own", () => {
+      const member = { id: "u9", role: "MEMBER" as const };
+      const { rerender } = render(<ItemModal viewer={member} item={item} timeline={[]} />);
+      expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
 
-      rerender(
-        <ItemModal item={{ ...item, status: "IN_PLAN" }} timeline={[]} editorMembers={members} />
-      );
-      expect(screen.queryByRole("button", { name: "Edit event" })).not.toBeInTheDocument();
+      rerender(<ItemModal viewer={admin} item={{ ...item, status: "IN_PLAN" }} timeline={[]} />);
+      expect(screen.getByRole("button", { name: "Edit" })).toBeVisible();
 
-      rerender(
-        <ItemModal item={{ ...item, hangoutId: null }} timeline={[]} editorMembers={members} />
-      );
-      expect(screen.queryByRole("button", { name: "Edit event" })).not.toBeInTheDocument();
+      const mine = { ...item, status: "TODO" as const, hangoutId: null, suggestedById: "u9" };
+      rerender(<ItemModal viewer={member} item={mine} timeline={[]} />);
+      expect(screen.getByRole("button", { name: "Edit" })).toBeVisible();
+
+      // a suggester cannot edit once the item has a hangout
+      rerender(<ItemModal viewer={member} item={{ ...mine, hangoutId: "h1" }} timeline={[]} />);
+      expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
     });
   });
 
   it("summarizes the stops in order with their times and lengths", () => {
     render(
       <ItemModal
+        viewer={admin}
         item={{
           ...item,
           stops: [
@@ -261,10 +272,10 @@ describe("ItemModal", () => {
   });
 
   it("is two columns only once the timeline has entries", () => {
-    const { unmount } = render(<ItemModal item={item} timeline={[]} />);
+    const { unmount } = render(<ItemModal viewer={admin} item={item} timeline={[]} />);
     expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
     unmount();
-    render(<ItemModal item={item} timeline={[entry({})]} />);
+    render(<ItemModal viewer={admin} item={item} timeline={[entry({})]} />);
     expect(screen.getByRole("complementary")).toBeInTheDocument();
   });
 

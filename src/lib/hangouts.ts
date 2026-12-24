@@ -58,6 +58,8 @@ export interface HangoutGuestItem {
   plusOneOfId: string | null;
   /** The car they rode in, when it is on the hangout. */
   carId: string | null;
+  /** How they got there and back, in their own words. */
+  commute: string | null;
 }
 
 export interface HangoutAttendeeItem {
@@ -268,7 +270,7 @@ export async function getHangoutDetail(hangoutId: string): Promise<HangoutDetail
         orderBy: { user: { name: "asc" } },
       },
       guests: {
-        select: { id: true, name: true, plusOneOfId: true, carId: true },
+        select: { id: true, name: true, commute: true, plusOneOfId: true, carId: true },
         orderBy: { createdAt: "asc" },
       },
       transit: {
