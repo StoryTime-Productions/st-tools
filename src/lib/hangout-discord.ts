@@ -1,6 +1,6 @@
 import { headers } from "next/headers";
 import { editMessage, renameThread, startThread } from "@/lib/discord";
-import { announcementMessage, truncate } from "@/lib/discord-messages";
+import { announcementMessage, pastMessage, truncate } from "@/lib/discord-messages";
 import { logBotPost } from "@/lib/hangout-events";
 import { prisma } from "@/lib/prisma";
 
@@ -85,6 +85,57 @@ export function threadName(title: string, startSlot: string | null) {
   });
   const suffix = ` · ${day}`;
   return `${truncate(title, THREAD_NAME_MAX - suffix.length)}${suffix}`;
+}
+
+/**
+ * Gives a hangout that was never announced its own thread, with a plain opener: no RSVP buttons,
+ * since it may be long over. Does nothing when it already has one. Returns whether it has one now.
+ */
+export async function openPastThread(hangoutId: string) {
+  try {
+    const channelId = process.env.DISCORD_HANGOUTS_CHANNEL_ID;
+    if (!channelId) return false;
+    const hangout = await prisma.hangout.findUnique({
+      where: { id: hangoutId },
+      select: ANNOUNCE_SELECT,
+    });
+    if (!hangout) return false;
+    if (hangout.discordThreadId || hangout.discordThreadUrl) return true;
+
+    const started = await startThread(
+      channelId,
+      threadName(hangout.title, hangout.startSlot),
+      pastMessage({
+        title: hangout.title,
+        description: hangout.description,
+        url: await hangoutUrl(hangoutId),
+        day: hangout.startSlot?.slice(0, 10) ?? null,
+      })
+    );
+    if (!started) return false;
+
+    const guildId = process.env.DISCORD_GUILD_ID;
+    await logBotPost(
+      hangoutId,
+      "STBot opened a thread for the hangout",
+      channelId,
+      started.messageId
+    );
+    // no discordMessageId: the opener must never be re-rendered as an RSVP announcement
+    await prisma.hangout.update({
+      where: { id: hangoutId },
+      data: {
+        discordThreadId: started.threadId,
+        ...(guildId
+          ? { discordThreadUrl: `https://discord.com/channels/${guildId}/${started.threadId}` }
+          : {}),
+      },
+    });
+    return true;
+  } catch (error) {
+    console.error("Hangout thread failed", error);
+    return false;
+  }
 }
 
 /**

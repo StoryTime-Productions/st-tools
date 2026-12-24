@@ -31,6 +31,7 @@ const accessListMock = vi.hoisted(() =>
 );
 vi.mock("@/app/admin/members/_components/access-list", () => ({ AccessList: accessListMock }));
 
+vi.mock("@/app/admin/members/_components/edit-member", () => ({ EditMember: () => null }));
 vi.mock("@/app/admin/members/_components/role-select", () => ({
   RoleSelect: roleSelectMock,
 }));

@@ -6,7 +6,7 @@ import { MapPin } from "lucide-react";
 import { ProjectCover } from "@/app/hub/_components/project-cover";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Card } from "@/components/ui/card";
-import type { BucketItemView } from "@/lib/bucket-list-core";
+import { doneDay, type BucketItemView } from "@/lib/bucket-list-core";
 import { projectInitials } from "@/lib/hub-format";
 import { cn } from "@/lib/utils";
 
@@ -137,7 +137,9 @@ export function DoneCard({
         {item.doneAt || item.place ? (
           <p className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-sm">
             {item.doneAt ? (
-              <span className="shrink-0">{DATE.format(new Date(item.doneAt))}</span>
+              <span className="shrink-0">
+                {DATE.format(new Date(`${doneDay(item.hangoutSlot, item.doneAt)}T12:00:00Z`))}
+              </span>
             ) : null}
             {item.doneAt && item.place ? <span aria-hidden="true">·</span> : null}
             {item.place ? (

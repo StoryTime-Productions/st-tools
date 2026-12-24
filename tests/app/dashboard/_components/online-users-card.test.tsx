@@ -339,4 +339,22 @@ describe("OnlineUsersCard", () => {
 
     expect(toastMocks.toast.mock.calls.length).toBe(toastCallCount);
   });
+
+  it("shows the cooldown on the button until the person can be poked again", async () => {
+    supabaseMocks.state.presence = {
+      other: [{ id: "u2", name: "Ann", email: "ann@example.com" }],
+    };
+    actionMocks.sendPokeAction.mockResolvedValue({
+      error: "You can poke this user again in 1s.",
+      retryAfterSeconds: 1,
+    });
+    render(<OnlineUsersCard currentUser={makeCurrentUser()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Poke" }));
+    expect(await screen.findByRole("button", { name: "Wait 1s" })).toBeDisabled();
+    expect(toastMocks.toast.error).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Poke" })).toBeEnabled(), {
+      timeout: 3000,
+    });
+  });
 });

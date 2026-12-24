@@ -8,6 +8,8 @@ import type { BucketItemView } from "@/lib/bucket-list-core";
 const actionMocks = vi.hoisted(() => ({ saveBucketItemAction: vi.fn() }));
 const toastMocks = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 
+const updateHangout = vi.hoisted(() => vi.fn().mockResolvedValue({ success: true }));
+vi.mock("@/app/actions/hangouts", () => ({ updateHangoutAction: updateHangout }));
 vi.mock("@/app/actions/bucket-list", () => actionMocks);
 vi.mock("sonner", () => ({ toast: toastMocks }));
 // Radix Select needs pointer APIs jsdom lacks; a native select exercises the same handlers
@@ -228,6 +230,24 @@ describe("BucketItemDialog (edit)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     actionMocks.saveBucketItemAction.mockResolvedValue({ success: true });
+  });
+
+  it("removes a hangout's thread link when the field is cleared", async () => {
+    render(
+      <BucketItemDialog
+        item={{ ...existing(), hangoutId: "h1" }}
+        threadUrl="https://discord.com/channels/1/2"
+        open
+        onOpenChange={vi.fn()}
+      />
+    );
+    await userEvent.clear(screen.getByLabelText("Discord thread link"));
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(updateHangout).toHaveBeenCalledWith(
+        expect.objectContaining({ hangoutId: "h1", discordThreadUrl: null })
+      )
+    );
   });
 
   it("starts from the saved item and saves it by id", async () => {

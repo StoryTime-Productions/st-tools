@@ -13,13 +13,15 @@ import { todayKey, torontoToUtc } from "@/lib/calendar";
 import { splitCost } from "@/lib/costs";
 import { logHangoutEvent } from "@/lib/hangout-events";
 import { scheduleStops } from "@/lib/itinerary";
+import { openPastThread } from "@/lib/hangout-discord";
 import { hangoutEnd } from "@/lib/lifecycle";
 import { prisma } from "@/lib/prisma";
+import { recomputeRoutes } from "@/lib/routes";
 import { locateAddress } from "@/lib/tomtom";
 import { buildCommute, loadStops, type CommuteEnds, type LegInput } from "@/lib/transit-resolve";
 
 // Past hangouts written through an API token (spec past-hangouts-api). Everything here is for an
-// event that already happened: no Discord, no reminders, shares written settled.
+// event that already happened: a thread of its own but no RSVP post or reminders, shares settled.
 
 const SLOT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 const MAX_CREATES_PER_HOUR = 30;
@@ -308,13 +310,42 @@ export function planPeople(input: PastHangoutInput, members: Member[]): Plan | P
 
 type Tx = Prisma.TransactionClient;
 
+type Point = { lat: number | null; lon: number | null };
+interface Located {
+  stops: Point[];
+  cars: Point[];
+}
+
+/** Where each stop and car start is, for the commute map; unknown places are simply left off it. */
+async function locate(input: PastHangoutInput): Promise<Located> {
+  const point = async (text?: string): Promise<Point> => {
+    const found = await place(text);
+    return { lat: found?.lat ?? null, lon: found?.lon ?? null };
+  };
+  return {
+    stops: await Promise.all(input.stops.map((stop) => point(stop.address))),
+    cars: await Promise.all(input.cars.map((car) => point(car.startAddress))),
+  };
+}
+
+/** Draws the drives and opens the Discord thread. Best effort: the hangout is already saved. */
+async function finish(hangoutId: string) {
+  try {
+    await recomputeRoutes(hangoutId, { past: true });
+  } catch (error) {
+    console.error("Past hangout routing failed", error);
+  }
+  await openPastThread(hangoutId);
+}
+
 /** Writes everything under a hangout; the caller has already cleared the old rows on a replace. */
 async function writeChildren(
   tx: Tx,
   hangoutId: string,
   input: PastHangoutInput,
   plan: Plan,
-  transit: TransitRow[]
+  transit: TransitRow[],
+  located: Located
 ) {
   await tx.hangoutStop.createMany({
     data: input.stops.map((stop, position) => ({
@@ -323,6 +354,8 @@ async function writeChildren(
       type: stop.type,
       title: stop.title,
       address: stop.address ?? null,
+      lat: located.stops[position]?.lat ?? null,
+      lon: located.stops[position]?.lon ?? null,
       durationMinutes: stop.durationMinutes,
       notes: stop.notes ?? null,
     })),
@@ -337,13 +370,15 @@ async function writeChildren(
   });
 
   const carByDriver = new Map<string, string>();
-  for (const car of plan.cars) {
+  for (const [position, car] of plan.cars.entries()) {
     const row = await tx.hangoutCar.create({
       data: {
         hangoutId,
         driverId: car.driverId,
         seats: car.seats,
         startAddress: car.startAddress,
+        startLat: located.cars[position]?.lat ?? null,
+        startLon: located.cars[position]?.lon ?? null,
       },
       select: { id: true },
     });
@@ -631,6 +666,7 @@ export async function createPastHangout(
   const { rows, summaries } = loaded.commutes as Extract<Resolved, { rows: TransitRow[] }>;
 
   const item = itemFields(input, loaded.withWho);
+  const located = await locate(input);
   const id = await prisma.$transaction(async (tx) => {
     const created = await tx.bucketItem.create({
       data: { ...item, status: "DONE", suggestedById: caller.userId },
@@ -649,7 +685,7 @@ export async function createPastHangout(
       },
       select: { id: true },
     });
-    await writeChildren(tx, hangout.id, input, plan, rows);
+    await writeChildren(tx, hangout.id, input, plan, rows, located);
     return hangout.id;
   });
 
@@ -665,6 +701,7 @@ export async function createPastHangout(
       commutes: rows.length,
     },
   });
+  await finish(id);
   return { ok: true, id, created: true, commutes: summaries };
 }
 
@@ -696,6 +733,7 @@ export async function replacePastHangout(
   const { rows, summaries } = loaded.commutes as Extract<Resolved, { rows: TransitRow[] }>;
 
   const item = itemFields(input, loaded.withWho);
+  const located = await locate(input);
   await prisma.$transaction(async (tx) => {
     await tx.hangoutStop.deleteMany({ where: { hangoutId: id } });
     await tx.hangoutAttendee.deleteMany({ where: { hangoutId: id } });
@@ -714,7 +752,7 @@ export async function replacePastHangout(
     if (found.bucketItemId) {
       await tx.bucketItem.update({ where: { id: found.bucketItemId }, data: item });
     }
-    await writeChildren(tx, id, input, plan, rows);
+    await writeChildren(tx, id, input, plan, rows, located);
   });
 
   await logHangoutEvent({
@@ -729,6 +767,7 @@ export async function replacePastHangout(
       commutes: rows.length,
     },
   });
+  await finish(id);
   return { ok: true, id, created: false, commutes: summaries };
 }
 

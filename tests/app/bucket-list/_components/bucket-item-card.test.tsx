@@ -9,6 +9,7 @@ const actionMocks = vi.hoisted(() => ({
 }));
 const toastMocks = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 
+vi.mock("@/app/actions/hangouts", () => ({ updateHangoutAction: vi.fn() }));
 vi.mock("@/app/actions/bucket-list", () => actionMocks);
 vi.mock("sonner", () => ({ toast: toastMocks }));
 vi.mock("@/app/bucket-list/_components/bucket-item-dialog", () => ({
@@ -266,6 +267,18 @@ describe("BucketItemCard", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Actions for Camping" })).toHaveFocus()
     );
+  });
+
+  it("has no Edit for an item with a hangout, even for an admin", async () => {
+    render(
+      <BucketItemCard
+        item={item({ status: "DONE", hangoutId: "h1" })}
+        viewer={{ id: "u9", role: "ADMIN" }}
+      />
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Camping" }));
+    expect(await screen.findByRole("menuitem", { name: "Delete" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Edit" })).not.toBeInTheDocument();
   });
 
   it("opens the edit dialog from the menu and returns focus to the menu when it closes", async () => {

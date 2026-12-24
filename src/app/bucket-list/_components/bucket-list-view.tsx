@@ -65,10 +65,8 @@ export function BucketListView({
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
-          <h1 className="text-xl font-semibold tracking-tight">The bucket list</h1>
-          <p className="text-muted-foreground text-sm">
-            Things the group wants to do. Anyone can add one; an admin turns it into a hangout.
-          </p>
+          <h1 className="text-xl font-semibold tracking-tight">Touching Grass</h1>
+          <p className="text-muted-foreground text-sm">Things the group wants to do.</p>
         </div>
         <BucketItemDialog />
       </div>
@@ -113,9 +111,7 @@ export function BucketListView({
           ))}
         </div>
       )}
-      {modal ? (
-        <ItemModal item={modal.item} timeline={modal.timeline} viewer={viewer} members={members} />
-      ) : null}
+      {modal ? <ItemModal item={modal.item} timeline={modal.timeline} viewer={viewer} /> : null}
       {missingItem ? <MissingItemModal /> : null}
     </div>
   );

@@ -132,6 +132,26 @@ export function announcementMessage(input: AnnouncementInput) {
   );
 }
 
+/** Opener of the thread for a hangout that already happened. */
+export function pastMessage(input: {
+  title: string;
+  description?: string | null;
+  url: string;
+  day: string | null;
+}) {
+  return embedMessage(
+    {
+      title: title(input.title),
+      ...(input.description ? { description: firstSentence(input.description) } : {}),
+      url: input.url,
+      color: COLORS.info,
+      fields: input.day ? [field("When", dateSummary([input.day]), true)] : [],
+      footer: footer(input.title),
+    },
+    row(link("Open hangout", input.url))
+  );
+}
+
 export interface NudgeInput {
   hangoutTitle: string;
   availabilityUrl: string;
@@ -311,10 +331,10 @@ export function ideaReplyMessage(input: { title: string; details?: string | null
       title: title(input.title),
       description: input.details ? truncate(input.details, DESCRIPTION_MAX) : undefined,
       color: COLORS.info,
-      fields: [field("Status", "Added to the bucket list")],
+      fields: [field("Status", "Added to Touching Grass")],
       footer: footer(),
     },
-    row(link("Open bucket list", input.url))
+    row(link("Open Touching Grass", input.url))
   );
 }
 
@@ -326,7 +346,7 @@ export function ideaPostMessage(input: { title: string; proposedBy: string; url:
       fields: [field("Proposed by", name(input.proposedBy), true)],
       footer: footer(),
     },
-    row(link("Open bucket list", input.url))
+    row(link("Open Touching Grass", input.url))
   );
 }
 

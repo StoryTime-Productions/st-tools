@@ -31,11 +31,11 @@ describe("BucketGallery", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/bucket-list/items/b1/photos");
     const thumb = document.querySelector("img");
     expect(thumb?.getAttribute("src")).toBe("/api/bucket-list/photos/p1?size=thumb");
-    expect(screen.getByRole("button", { name: "Hide photos" }).getAttribute("aria-expanded")).toBe(
+    expect(screen.getByRole("button", { name: "Photos" }).getAttribute("aria-expanded")).toBe(
       "true"
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "Hide photos" }));
+    await userEvent.click(screen.getByRole("button", { name: "Photos" }));
     expect(screen.queryByRole("button", { name: "Open photo 1 of 3" })).toBeNull();
   });
 
@@ -44,7 +44,7 @@ describe("BucketGallery", () => {
     expect(screen.getByRole("button", { name: "Photos (39)" })).toBeTruthy();
     reply({ state: "ok", photos });
     await userEvent.click(screen.getByRole("button", { name: "Photos (39)" }));
-    expect(await screen.findByRole("button", { name: "Hide photos" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Open photo 1 of 3" })).toBeTruthy();
   });
 
   it("lays one or two photos out in two columns and more in three", async () => {
@@ -139,7 +139,7 @@ describe("BucketGallery", () => {
     render(<BucketGallery itemId="b1" itemTitle="Camping" />);
     await userEvent.click(screen.getByRole("button", { name: "Photos" }));
     expect(screen.getByText("Loading photos...")).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Hide photos" }));
+    await userEvent.click(screen.getByRole("button", { name: "Photos" }));
     resolve({ ok: true, json: async () => ({ state: "ok", photos }) });
     reply({ state: "ok", photos: [] });
     await userEvent.click(screen.getByRole("button", { name: "Photos" }));

@@ -3,7 +3,9 @@
 import { useId, useRef, useState, useTransition } from "react";
 import { AlertCircle, Plus, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
-import { saveBucketItemAction } from "@/app/actions/bucket-list";
+import { saveBucketItemAction, setCardPhotoAction } from "@/app/actions/bucket-list";
+import { CardPhotoPicker } from "@/app/bucket-list/_components/card-photo-picker";
+import { updateHangoutAction } from "@/app/actions/hangouts";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -82,6 +84,8 @@ export function endTime(start: string, minutes: number) {
 }
 
 interface BucketItemDialogProps {
+  /** The hangout's Discord thread link. Given (even empty) by the hangout page, which can change it. */
+  threadUrl?: string;
   /** Present when editing; absent for the "Add an item" button, which brings its own trigger. */
   item?: BucketItemView;
   /** Every member, for an admin: lets a finished event's guest list be corrected. */
@@ -104,6 +108,7 @@ export function BucketItemDialog({
   open: controlledOpen,
   onOpenChange,
   returnFocusTo,
+  threadUrl,
 }: BucketItemDialogProps) {
   const ids = useId();
   const [innerOpen, setInnerOpen] = useState(false);
@@ -115,6 +120,8 @@ export function BucketItemDialog({
   const [year, setYear] = useState(item?.seasonYear ? String(item.seasonYear) : "");
   const [tags, setTags] = useState<string[]>(item?.tags ?? []);
   const [newTag, setNewTag] = useState("");
+  const [thread, setThread] = useState(threadUrl ?? "");
+  const [cardPhoto, setCardPhoto] = useState(item?.coverFileId ?? null);
   const [startTime, setStartTime] = useState(item?.eventStart ?? "");
   const [minutes, setMinutes] = useState(item?.eventMinutes ? String(item.eventMinutes) : "");
   const [came, setCame] = useState<Map<string, string>>(() => cameOf(item));
@@ -215,6 +222,25 @@ export function BucketItemDialog({
         setError(result.error);
         return;
       }
+      if (item?.hangoutId && threadUrl !== undefined && thread.trim() !== threadUrl) {
+        const linked = await updateHangoutAction({
+          hangoutId: item.hangoutId,
+          title,
+          description: notes,
+          discordThreadUrl: thread.trim() || null,
+        });
+        if ("error" in linked) {
+          setError(linked.error);
+          return;
+        }
+      }
+      if (item && cardPhoto !== item.coverFileId) {
+        const pinned = await setCardPhotoAction(item.id, cardPhoto);
+        if ("error" in pinned) {
+          setError(pinned.error);
+          return;
+        }
+      }
       toast.success(item ? "Saved" : "Item added");
       setInnerOpen(false);
       onOpenChange?.(false);
@@ -254,12 +280,14 @@ export function BucketItemDialog({
         }}
       >
         <DialogHeader>
-          <DialogTitle>{item ? "Edit" : "Add to the bucket list"}</DialogTitle>
+          <DialogTitle>
+            {!item ? "Add to Touching Grass" : hasHangout ? "Edit hangout" : "Edit"}
+          </DialogTitle>
           <DialogDescription>
             {!item
               ? "Anyone in the group can add one. An admin turns it into a hangout."
               : hasHangout
-                ? "Changes here update the hangout too. Nobody is notified, and it is logged on the timeline."
+                ? "Nobody is notified. Changes are logged on the timeline."
                 : "Only you and admins can change this item."}
           </DialogDescription>
         </DialogHeader>
@@ -533,6 +561,23 @@ export function BucketItemDialog({
                 ) : null}
               </fieldset>
             </>
+          ) : null}
+
+          {threadUrl !== undefined && item && done && item.driveFolderId ? (
+            <CardPhotoPicker itemId={item.id} value={cardPhoto} onChange={setCardPhoto} />
+          ) : null}
+
+          {threadUrl !== undefined ? (
+            <div className="space-y-2">
+              <Label htmlFor={`${ids}-thread`}>Discord thread link</Label>
+              <Input
+                id={`${ids}-thread`}
+                type="url"
+                value={thread}
+                onChange={(event) => setThread(event.target.value)}
+                placeholder="https://discord.com/channels/..."
+              />
+            </div>
           ) : null}
 
           {error ? (

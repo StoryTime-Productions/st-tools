@@ -1,8 +1,9 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const replace = vi.hoisted(() => vi.fn());
+vi.mock("@/app/actions/hangouts", () => ({ updateHangoutAction: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace }),
   usePathname: () => "/bucket-list",
@@ -155,7 +156,7 @@ describe("ItemModal", () => {
         timeline={[]}
       />
     );
-    expect(screen.getByText("Suggested by Alice")).toBeVisible();
+    expect(screen.queryByText(/Suggested by/)).not.toBeInTheDocument();
     const tags = screen.getByRole("list", { name: "Tags" });
     expect(tags).toHaveTextContent("food");
     expect(tags).toHaveTextContent("summer");
@@ -175,7 +176,7 @@ describe("ItemModal", () => {
 
   it("links to the event's Google Drive folder, in a new tab, beside the hangout link", () => {
     render(<ItemModal viewer={admin} item={item} timeline={[]} />);
-    const drive = screen.getByRole("link", { name: /Open in Google Drive/ });
+    const drive = screen.getByRole("link", { name: /Open in Drive/ });
     expect(drive).toHaveAttribute("href", "https://drive.google.com/drive/folders/f1");
     expect(drive).toHaveAttribute("target", "_blank");
     expect(drive).toHaveAttribute("rel", expect.stringContaining("noopener"));
@@ -191,58 +192,36 @@ describe("ItemModal", () => {
     const { unmount } = render(
       <ItemModal viewer={admin} item={{ ...item, hangoutId: null }} timeline={[]} />
     );
-    expect(screen.getByRole("link", { name: /Open in Google Drive/ })).toBeVisible();
+    expect(screen.getByRole("link", { name: /Open in Drive/ })).toBeVisible();
     expect(screen.queryByRole("link", { name: /Open hangout/ })).not.toBeInTheDocument();
     unmount();
 
     render(<ItemModal viewer={admin} item={{ ...item, driveFolderId: null }} timeline={[]} />);
-    expect(screen.queryByRole("link", { name: /Open in Google Drive/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Open in Drive/ })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Open hangout/ })).toBeVisible();
   });
 
-  describe("Edit (the one editor)", () => {
-    const members = [
-      { id: "u1", name: "Nirav Patel" },
-      { id: "u2", name: "Ann" },
-    ];
+  describe("Edit", () => {
+    const idea = { ...item, status: "TODO" as const, hangoutId: null, suggestedById: "u9" };
+    const member = { id: "u9", role: "MEMBER" as const };
 
-    it("puts a labelled pencil button beside the title, not among the link buttons", () => {
-      render(<ItemModal viewer={admin} item={item} timeline={[]} members={members} />);
-      const pencil = screen.getByRole("button", { name: "Edit" });
-      const title = screen.getByRole("heading", { name: "Winter Dinner Catch-Up" });
-      expect(pencil.parentElement).toBe(title.parentElement);
-      expect(pencil).toHaveAttribute("title", "Edit");
+    it("is view only for a hangout, even for an admin", () => {
+      render(<ItemModal viewer={admin} item={item} timeline={[]} />);
+      expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
     });
 
-    it("opens the one editor with the saved event, and gives focus back on close", async () => {
-      render(<ItemModal viewer={admin} item={item} timeline={[]} members={members} />);
-      const button = screen.getByRole("button", { name: "Edit" });
-      await userEvent.click(button);
-      const dialog = await screen.findByRole("dialog", { name: "Edit" });
-      expect(within(dialog).getByLabelText("Place")).toHaveValue("Jack Astor's");
-      expect(within(dialog).getByRole("checkbox", { name: "Nirav Patel" })).toBeChecked();
-      expect(within(dialog).getByRole("checkbox", { name: "Ann" })).not.toBeChecked();
-      expect(within(dialog).getByRole("button", { name: "Remove guest Guest One" })).toBeVisible();
-
+    it("keeps the pencil for a plain idea, and gives focus back on close", async () => {
+      render(<ItemModal viewer={member} item={idea} timeline={[]} />);
+      const pencil = screen.getByRole("button", { name: "Edit" });
+      await userEvent.click(pencil);
+      await screen.findByRole("dialog", { name: "Edit" });
       await userEvent.keyboard("{Escape}");
       await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit" })).toBeNull());
-      await waitFor(() => expect(button).toHaveFocus());
+      await waitFor(() => expect(pencil).toHaveFocus());
     });
 
-    it("offers it to an admin for any item, and to others only for a plain idea they own", () => {
-      const member = { id: "u9", role: "MEMBER" as const };
-      const { rerender } = render(<ItemModal viewer={member} item={item} timeline={[]} />);
-      expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
-
-      rerender(<ItemModal viewer={admin} item={{ ...item, status: "IN_PLAN" }} timeline={[]} />);
-      expect(screen.getByRole("button", { name: "Edit" })).toBeVisible();
-
-      const mine = { ...item, status: "TODO" as const, hangoutId: null, suggestedById: "u9" };
-      rerender(<ItemModal viewer={member} item={mine} timeline={[]} />);
-      expect(screen.getByRole("button", { name: "Edit" })).toBeVisible();
-
-      // a suggester cannot edit once the item has a hangout
-      rerender(<ItemModal viewer={member} item={{ ...mine, hangoutId: "h1" }} timeline={[]} />);
+    it("hides it from someone who did not suggest the idea", () => {
+      render(<ItemModal viewer={{ id: "u8", role: "MEMBER" }} item={idea} timeline={[]} />);
       expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
     });
   });

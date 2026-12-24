@@ -77,6 +77,9 @@ async function loadHub() {
     <div data-testid="shell">{children}</div>
   ));
 
+  vi.doMock("@/app/hub/hangouts/[hangoutId]/_components/edit-hangout-details", () => ({
+    EditHangoutDetails: () => null,
+  }));
   vi.doMock("next/navigation", () => ({ redirect, notFound }));
   vi.doMock("@/lib/get-current-user", () => ({ getCurrentUser }));
   vi.doMock("@/lib/hub", () => lib);
