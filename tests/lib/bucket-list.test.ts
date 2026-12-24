@@ -43,6 +43,8 @@ const view = (id: string, over: Partial<BucketItemView> = {}): BucketItemView =>
   stops: [],
   hangoutCoverUrl: null,
   hangoutSlot: null,
+  eventStart: null,
+  eventMinutes: null,
   ...over,
 });
 

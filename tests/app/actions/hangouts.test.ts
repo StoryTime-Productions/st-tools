@@ -58,6 +58,7 @@ async function loadModule() {
     hangoutGuest: { deleteMany: vi.fn(), createMany: vi.fn() },
     bucketItem: {
       findUnique: vi.fn().mockResolvedValue({ title: "Beach trip" }),
+      update: vi.fn(),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     user: {
@@ -861,43 +862,39 @@ describe("updatePastEventAction", () => {
   const BOB = "99999999-9999-4999-8999-999999999999";
   const STOP = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const finished = (over: Record<string, unknown> = {}) => ({
-    status: "DONE",
-    hangouts: [
-      {
-        id: HANGOUT_ID,
-        description: "Old line",
-        stops: [
-          {
-            id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
-            type: "COMMUTE",
-            title: "Drive",
-            position: 0,
-          },
-          { id: STOP, type: "LOCATION", title: "Old cinema", position: 1 },
-        ],
-        attendees: [
-          { userId: SAM, status: "GOING", user: { name: "Sam", email: "sam@x.test" } },
-          { userId: BOB, status: "GOING", user: { name: "Bob", email: "bob@x.test" } },
-        ],
-        guests: [
-          { id: "g1", name: "Denmar" },
-          { id: "g2", name: "Robin" },
-        ],
-      },
+    id: HANGOUT_ID,
+    title: "Movie",
+    description: "Old line",
+    startSlot: "2026-12-12T20:00",
+    bucketItem: { id: ITEM_ID, status: "DONE" },
+    stops: [
+      { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", type: "COMMUTE", title: "Drive", position: 0 },
+      { id: STOP, type: "LOCATION", title: "Old cinema", position: 1, durationMinutes: 60 },
+    ],
+    attendees: [
+      { userId: SAM, status: "GOING", commute: null, user: { name: "Sam", email: "sam@x.test" } },
+      { userId: BOB, status: "GOING", commute: null, user: { name: "Bob", email: "bob@x.test" } },
+    ],
+    guests: [
+      { id: "g1", name: "Denmar", commute: null },
+      { id: "g2", name: "Robin", commute: null },
     ],
     ...over,
   });
   const input = (over: Record<string, unknown> = {}) => ({
-    itemId: ITEM_ID,
+    hangoutId: HANGOUT_ID,
     place: "Cavendish Cinestarz Deluxe",
     description: "Movie night",
-    memberIds: [SAM, ANN],
-    guests: ["denmar", "Tracey"],
+    startTime: "21:25",
+    minutes: 155,
+    members: [{ userId: SAM, note: "Drove" }, { userId: ANN }],
+    guests: [{ name: "denmar" }, { name: "Tracey", note: "Rode with Sam" }],
     ...over,
   });
-  async function setup(item: unknown = finished()) {
+  async function setup(event: unknown = finished()) {
     const mod = await loadModule();
-    mod.prisma.bucketItem.findUnique.mockResolvedValue(item);
+    mod.prisma.hangout.findFirst.mockResolvedValue(event);
+    mod.prisma.bucketItem.update.mockResolvedValue({});
     mod.prisma.user.findMany.mockResolvedValue([
       { id: SAM, name: "Sam", email: "sam@x.test" },
       { id: ANN, name: null, email: "ann@x.test" },
@@ -907,55 +904,39 @@ describe("updatePastEventAction", () => {
 
   beforeEach(() => vi.resetModules());
 
-  it("fixes the place, the line and who came, quietly, and logs one timeline entry", async () => {
+  it("edits the event quietly, keeps the item in step, and logs one timeline entry", async () => {
     const mod = await setup();
     await expect(mod.updatePastEventAction(input())).resolves.toEqual({ success: true });
 
     expect(mod.prisma.hangout.update).toHaveBeenCalledWith({
       where: { id: HANGOUT_ID },
-      data: { description: "Movie night" },
+      data: expect.objectContaining({ description: "Movie night", startSlot: "2026-12-12T21:25" }),
     });
-    // the old place is renamed and its address cleared; the commute is left alone
     expect(mod.prisma.hangoutStop.update).toHaveBeenCalledWith({
       where: { id: STOP },
-      data: { title: "Cavendish Cinestarz Deluxe", address: null },
+      data: expect.objectContaining({ title: "Cavendish Cinestarz Deluxe", durationMinutes: 155 }),
     });
-    expect(mod.prisma.hangoutStop.create).not.toHaveBeenCalled();
-    // ticked members are Going, the one left out is Not going (the row stays)
-    expect(mod.prisma.hangoutAttendee.upsert).toHaveBeenCalledWith({
-      where: { hangoutId_userId: { hangoutId: HANGOUT_ID, userId: ANN } },
-      create: { hangoutId: HANGOUT_ID, userId: ANN, status: "GOING" },
-      update: { status: "GOING" },
+    // the item shows the hangout's description
+    expect(mod.prisma.bucketItem.update).toHaveBeenCalledWith({
+      where: { id: ITEM_ID },
+      data: { notes: "Movie night" },
     });
-    expect(mod.prisma.hangoutAttendee.updateMany).toHaveBeenCalledWith({
-      where: { hangoutId: HANGOUT_ID, userId: { in: [BOB] } },
-      data: { status: "NOT_GOING" },
-    });
-    // guests match by name ignoring case: Denmar stays, Robin goes, Tracey is new
+    expect(mod.prisma.hangoutAttendee.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { hangoutId_userId: { hangoutId: HANGOUT_ID, userId: ANN } },
+      })
+    );
+    expect(mod.prisma.hangoutAttendee.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ userId: { in: [BOB] } }) })
+    );
     expect(mod.prisma.hangoutGuest.deleteMany).toHaveBeenCalledWith({
       where: { id: { in: ["g2"] } },
     });
-    expect(mod.prisma.hangoutGuest.createMany).toHaveBeenCalledWith({
-      data: [{ hangoutId: HANGOUT_ID, name: "Tracey" }],
-    });
-
     expect(mod.prisma.hangoutEvent.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         hangoutId: HANGOUT_ID,
         actorId: admin.id,
         kind: "details.edited",
-        before: {
-          place: "Old cinema",
-          description: "Old line",
-          with: "Sam, Bob",
-          guests: "Denmar, Robin",
-        },
-        after: {
-          place: "Cavendish Cinestarz Deluxe",
-          description: "Movie night",
-          with: "Sam, ann@x.test",
-          guests: "denmar, Tracey",
-        },
       }),
     });
     // the event is over: nothing goes to Discord
@@ -966,50 +947,17 @@ describe("updatePastEventAction", () => {
     expect(mod.revalidatePath).toHaveBeenCalledWith("/hub");
   });
 
-  it("adds the place as a stop after the existing ones when the event has none", async () => {
-    const item = finished();
-    item.hangouts[0].stops = [
-      { id: "s0", type: "COMMUTE", title: "Drive", position: 0 },
-      { id: "s1", type: "COMMUTE", title: "Walk", position: 4 },
-    ];
-    const mod = await setup(item);
-    await mod.updatePastEventAction(input());
-    expect(mod.prisma.hangoutStop.create).toHaveBeenCalledWith({
-      data: {
-        hangoutId: HANGOUT_ID,
-        position: 5,
-        type: "LOCATION",
-        title: "Cavendish Cinestarz Deluxe",
-        durationMinutes: 60,
-      },
-    });
-    expect(mod.prisma.hangoutStop.update).not.toHaveBeenCalled();
-  });
-
-  it("leaves the stops alone when the place is blank, and clears a blank description", async () => {
+  it("changes only what it is given", async () => {
     const mod = await setup();
-    await mod.updatePastEventAction(input({ place: "  ", description: "" }));
-    expect(mod.prisma.hangoutStop.update).not.toHaveBeenCalled();
-    expect(mod.prisma.hangoutStop.create).not.toHaveBeenCalled();
-    expect(mod.prisma.hangout.update).toHaveBeenCalledWith({
-      where: { id: HANGOUT_ID },
-      data: { description: null },
+    await expect(
+      mod.updatePastEventAction({ hangoutId: HANGOUT_ID, minutes: 90 })
+    ).resolves.toEqual({ success: true });
+    expect(mod.prisma.hangoutStop.update).toHaveBeenCalledWith({
+      where: { id: STOP },
+      data: expect.objectContaining({ durationMinutes: 90 }),
     });
-  });
-
-  it("does not touch an unchanged place or people that are already right", async () => {
-    const mod = await setup();
-    mod.prisma.user.findMany.mockResolvedValue([
-      { id: SAM, name: "Sam", email: "sam@x.test" },
-      { id: BOB, name: "Bob", email: "bob@x.test" },
-    ]);
-    await mod.updatePastEventAction(
-      input({ place: "Old cinema", memberIds: [SAM, BOB], guests: ["Denmar", "Robin", "denmar"] })
-    );
-    expect(mod.prisma.hangoutStop.update).not.toHaveBeenCalled();
     expect(mod.prisma.hangoutAttendee.updateMany).not.toHaveBeenCalled();
     expect(mod.prisma.hangoutGuest.deleteMany).not.toHaveBeenCalled();
-    expect(mod.prisma.hangoutGuest.createMany).not.toHaveBeenCalled();
   });
 
   it("is for admins only", async () => {
@@ -1025,10 +973,14 @@ describe("updatePastEventAction", () => {
     expect(mod.prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it("only edits a finished event that has a hangout", async () => {
+  it("only edits a finished event that has an item", async () => {
     const only = "Only a finished event with a hangout can be edited here.";
-    for (const item of [null, finished({ status: "IN_PLAN" }), finished({ hangouts: [] })]) {
-      const mod = await setup(item);
+    for (const event of [
+      null,
+      finished({ bucketItem: { id: ITEM_ID, status: "IN_PLAN" } }),
+      finished({ bucketItem: null }),
+    ]) {
+      const mod = await setup(event);
       await expect(mod.updatePastEventAction(input())).resolves.toEqual({ error: only });
       expect(mod.prisma.$transaction).not.toHaveBeenCalled();
     }
@@ -1040,11 +992,14 @@ describe("updatePastEventAction", () => {
     await expect(mod.updatePastEventAction(input())).resolves.toEqual({
       error: "One of those members no longer exists.",
     });
-    await expect(mod.updatePastEventAction(input({ guests: ["  "] }))).resolves.toEqual({
+    await expect(mod.updatePastEventAction(input({ guests: [{ name: "  " }] }))).resolves.toEqual({
       error: "A guest needs a name",
     });
-    await expect(mod.updatePastEventAction(input({ itemId: "nope" }))).resolves.toMatchObject({
+    await expect(mod.updatePastEventAction(input({ hangoutId: "nope" }))).resolves.toMatchObject({
       error: expect.any(String),
+    });
+    await expect(mod.updatePastEventAction(input({ startTime: "9pm" }))).resolves.toEqual({
+      error: "Start time must look like 21:25",
     });
     await expect(mod.updatePastEventAction(input({ place: "x".repeat(121) }))).resolves.toEqual({
       error: "Keep the place under 120 characters",

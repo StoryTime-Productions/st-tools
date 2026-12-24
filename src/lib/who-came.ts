@@ -12,6 +12,8 @@ export interface Guest {
   name: string;
   /** The driver of the car they rode in. */
   rodeWith: string | null;
+  /** The free-text note on how they got there and back. */
+  note: string | null;
 }
 
 export interface WhoCameRow {
@@ -52,6 +54,7 @@ export function whoCame(
     id: guest.id,
     name: guest.name,
     rodeWith: driverOf(guest.carId)?.name ?? null,
+    note: guest.commute,
   });
 
   const trip = (userId: string, direction: "PICKUP" | "DROPOFF"): TripLine => {

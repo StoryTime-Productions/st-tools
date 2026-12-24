@@ -57,6 +57,7 @@ describe("BucketListPage", () => {
     expect(element?.props).toEqual({
       grouped,
       viewer: { id: "u1", role: "ADMIN" },
+      members: [{ id: "m1", name: "Ann" }],
       modal: null,
       missingItem: false,
     });
@@ -78,8 +79,7 @@ describe("BucketListPage", () => {
 
     const element = await BucketListPage({ searchParams: Promise.resolve({ item: "i1" }) });
     expect(getItemTimeline).toHaveBeenCalledWith("i1");
-    // a member cannot edit the event, so the member list is not even loaded
-    expect(element?.props.modal).toEqual({ item: done, timeline, members: null });
+    expect(element?.props.modal).toEqual({ item: done, timeline });
 
     const unknown = await BucketListPage({ searchParams: Promise.resolve({ item: "nope" }) });
     expect(unknown?.props.modal).toBeNull();
@@ -87,35 +87,23 @@ describe("BucketListPage", () => {
     expect(element?.props.missingItem).toBe(false);
   });
 
-  it("loads the members only for an admin looking at a finished event that has a hangout", async () => {
+  it("loads the member list only for an admin", async () => {
     const {
       default: BucketListPage,
       getCurrentUser,
       getBucketList,
       getMemberOptions,
     } = await loadPageModule();
-    const grouped = {
-      TODO: [{ id: "t1", status: "TODO", hangoutId: null }],
-      IN_PLAN: [{ id: "p1", status: "IN_PLAN", hangoutId: "h2" }],
-      DONE: [
-        { id: "d1", status: "DONE", hangoutId: "h1" },
-        { id: "d2", status: "DONE", hangoutId: null },
-      ],
-    };
-    getBucketList.mockResolvedValue(grouped);
-    const open = async (item: string) =>
-      (await BucketListPage({ searchParams: Promise.resolve({ item }) }))?.props.modal.members;
+    getBucketList.mockResolvedValue({ TODO: [], IN_PLAN: [], DONE: [] });
 
     getCurrentUser.mockResolvedValue({ id: "u1", role: "ADMIN", email: "a@b.c" });
-    expect(await open("d1")).toEqual([{ id: "m1", name: "Ann" }]);
-    expect(await open("d2")).toBeNull();
-    expect(await open("p1")).toBeNull();
-    expect(await open("t1")).toBeNull();
-    expect(getMemberOptions).toHaveBeenCalledTimes(1);
+    expect((await BucketListPage({ searchParams: Promise.resolve({}) }))?.props.members).toEqual([
+      { id: "m1", name: "Ann" },
+    ]);
 
     getMemberOptions.mockClear();
     getCurrentUser.mockResolvedValue({ id: "u2", role: "MEMBER", email: "m@b.c" });
-    expect(await open("d1")).toBeNull();
+    expect((await BucketListPage({ searchParams: Promise.resolve({}) }))?.props.members).toBeNull();
     expect(getMemberOptions).not.toHaveBeenCalled();
   });
 });

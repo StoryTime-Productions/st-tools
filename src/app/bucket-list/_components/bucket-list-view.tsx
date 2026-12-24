@@ -43,17 +43,18 @@ function EmptyColumn({ status }: { status: BucketStatus }) {
 export function BucketListView({
   grouped,
   viewer,
+  members = null,
   modal = null,
   missingItem = false,
 }: {
   grouped: Record<BucketStatus, BucketItemView[]>;
   viewer: BucketViewer;
+  /** Every member, given only to an admin: lets the editor correct who came to a finished event. */
+  members?: { id: string; name: string }[] | null;
   /** The item named by `?item=` and its timeline; null when no item is open. */
   modal?: {
     item: BucketItemView;
     timeline: TimelineEntryView[];
-    /** Set only for an admin looking at a finished event: who they can tick as having come. */
-    members?: { id: string; name: string }[] | null;
   } | null;
   /** `?item=` names no item on the list. */
   missingItem?: boolean;
@@ -103,7 +104,7 @@ export function BucketListView({
                 <ul className="space-y-3">
                   {grouped[status].map((item) => (
                     <li key={item.id}>
-                      <BucketItemCard item={item} viewer={viewer} />
+                      <BucketItemCard item={item} viewer={viewer} members={members} />
                     </li>
                   ))}
                 </ul>
@@ -113,11 +114,7 @@ export function BucketListView({
         </div>
       )}
       {modal ? (
-        <ItemModal
-          item={modal.item}
-          timeline={modal.timeline}
-          editorMembers={modal.members ?? null}
-        />
+        <ItemModal item={modal.item} timeline={modal.timeline} viewer={viewer} members={members} />
       ) : null}
       {missingItem ? <MissingItemModal /> : null}
     </div>
