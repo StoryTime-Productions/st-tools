@@ -8,19 +8,13 @@ describe("BucketLink", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("shows the item with its status and a link to the list, and no controls", () => {
-    render(<BucketLink item={{ id: "b1", title: "Camping", status: "IN_PLAN" }} />);
+  it("is one link back to the item on the list, and no controls", () => {
+    render(<BucketLink item={{ id: "b1", title: "Camping" }} />);
 
-    expect(screen.getByRole("link", { name: "Camping" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Touching Grass: Camping" })).toHaveAttribute(
       "href",
       "/bucket-list?item=b1"
     );
-    expect(screen.getByText("In plan")).toBeVisible();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
-  });
-
-  it("follows the item to Done on its own", () => {
-    render(<BucketLink item={{ id: "b1", title: "Camping", status: "DONE" }} />);
-    expect(screen.getByText("Done")).toBeVisible();
   });
 });

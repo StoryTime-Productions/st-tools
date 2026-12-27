@@ -684,8 +684,9 @@ describe("hub pages", () => {
       ],
     });
     render(await HangoutPage(params()));
-    expect(screen.getByText("Commute map")).toBeInTheDocument();
-    expect(screen.getByTestId("carpools")).toBeInTheDocument();
+    expect(screen.getByTestId("commute-map")).toBeInTheDocument();
+    // over: the commute section lists who travelled, so there is no carpool editor
+    expect(screen.queryByTestId("carpools")).not.toBeInTheDocument();
   });
 
   it("shows who came once a hangout has ended, or when someone was brought along", async () => {
@@ -703,7 +704,7 @@ describe("hub pages", () => {
     });
     const done = render(await HangoutPage(params()));
     expect(screen.getByRole("heading", { level: 2, name: "Who came" })).toBeInTheDocument();
-    expect(screen.getByText("Guest of Maya")).toBeInTheDocument();
+    expect(screen.getByText("Theo")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Who came" })).toHaveAttribute("href", "#who-came");
     done.unmount();
 

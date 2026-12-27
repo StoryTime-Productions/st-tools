@@ -115,7 +115,8 @@ describe("BucketItemCard", () => {
       />
     );
 
-    expect(screen.getByText("Summer 2027")).toBeVisible();
+    // the column heading carries the season, so the card does not repeat it
+    expect(screen.queryByText("Summer 2027")).not.toBeInTheDocument();
     expect(screen.getByText("outdoors")).toBeVisible();
     expect(screen.getByText("trip")).toBeVisible();
     expect(screen.getByRole("link", { name: /Lake day/ })).toHaveAttribute(

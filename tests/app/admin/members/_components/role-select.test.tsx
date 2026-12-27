@@ -73,16 +73,14 @@ describe("RoleSelect", () => {
     actionMocks.updateUserRoleAction.mockResolvedValue({ success: true });
   });
 
-  it("names each select after its member and disables the current user's own", () => {
+  it("shows the current user's own role as text", () => {
     render(
       <RoleSelect userId={SELF} label="Alice Admin" currentUserId={SELF} currentRole="ADMIN" />
     );
 
-    expect(
-      screen.getByRole("combobox", {
-        name: "Role for Alice Admin (you can't change your own role)",
-      })
-    ).toBeDisabled();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.getByText("Admin")).toBeInTheDocument();
+    expect(screen.getByText("You can't change your own role")).toBeInTheDocument();
   });
 
   it("asks before making a member an admin, and only saves once confirmed", async () => {
@@ -92,8 +90,7 @@ describe("RoleSelect", () => {
       target: { value: "ADMIN" },
     });
 
-    expect(await screen.findByText("Make this member an admin?")).toBeVisible();
-    expect(screen.getByText(/Make Bob Member an admin\?/)).toBeVisible();
+    expect(await screen.findByText("Make Bob Member an admin?")).toBeVisible();
     expect(actionMocks.updateUserRoleAction).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Make admin" }));
@@ -116,13 +113,13 @@ describe("RoleSelect", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
 
     await waitFor(() => {
-      expect(screen.queryByText("Make this member an admin?")).not.toBeInTheDocument();
+      expect(screen.queryByText("Make Bob Member an admin?")).not.toBeInTheDocument();
     });
     expect(actionMocks.updateUserRoleAction).not.toHaveBeenCalled();
     expect(screen.getByRole("combobox", { name: "Role for Bob Member" })).toHaveValue("MEMBER");
   });
 
-  it("demotes without asking and ignores re-selecting the current role", async () => {
+  it("asks before demoting and ignores re-selecting the current role", async () => {
     renderSelect({ currentRole: "ADMIN" });
     const select = screen.getByRole("combobox", { name: "Role for Bob Member" });
 
@@ -130,12 +127,14 @@ describe("RoleSelect", () => {
     expect(actionMocks.updateUserRoleAction).not.toHaveBeenCalled();
 
     fireEvent.change(select, { target: { value: "MEMBER" } });
+    expect(await screen.findByText("Remove Bob Member's admin access?")).toBeVisible();
+    expect(actionMocks.updateUserRoleAction).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Remove admin" }));
 
     await waitFor(() => {
       expect(actionMocks.updateUserRoleAction).toHaveBeenCalledWith(OTHER, "MEMBER");
     });
     expect(toastMocks.success).toHaveBeenCalledWith("Bob Member is now a member");
-    expect(screen.queryByText("Make this member an admin?")).not.toBeInTheDocument();
   });
 
   it("shows an error toast and keeps the old role when the update fails", async () => {
@@ -145,6 +144,7 @@ describe("RoleSelect", () => {
     fireEvent.change(screen.getByRole("combobox", { name: "Role for Bob Member" }), {
       target: { value: "MEMBER" },
     });
+    fireEvent.click(await screen.findByRole("button", { name: "Remove admin" }));
 
     await waitFor(() => {
       expect(toastMocks.error).toHaveBeenCalledWith("Not allowed");

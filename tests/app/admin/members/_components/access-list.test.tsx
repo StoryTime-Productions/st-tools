@@ -14,10 +14,7 @@ vi.mock("@/app/actions/allowed-emails", () => ({
 
 import { AccessList } from "@/app/admin/members/_components/access-list";
 
-const entries = [
-  { email: "joined@x.gg", joined: true },
-  { email: "waiting@x.gg", joined: false },
-];
+const pending = [{ email: "waiting@x.gg", added: "Dec 3", addedBy: "Alice" }];
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -26,30 +23,29 @@ beforeEach(() => {
 });
 
 describe("AccessList", () => {
-  it("shows Joined or Not joined yet as text, and a remove button only for the one not joined", () => {
-    render(<AccessList entries={entries} />);
-    expect(screen.getByText("Joined")).toBeInTheDocument();
-    expect(screen.getByText("Not joined yet")).toBeInTheDocument();
+  it("lists who has not joined, with when and by whom", () => {
+    render(<AccessList pending={pending} />);
+    expect(screen.getByRole("heading", { name: "Not joined yet (1)" })).toBeInTheDocument();
+    expect(screen.getByText("Added Dec 3 by Alice")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove waiting@x.gg" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Remove joined@x.gg" })).toBeNull();
   });
 
-  it("says nobody new can sign up when the list is empty", () => {
-    render(<AccessList entries={[]} />);
-    expect(screen.getByText(/Nobody new can create an account/)).toBeInTheDocument();
+  it("shows no pending section when everyone has joined", () => {
+    render(<AccessList pending={[]} />);
+    expect(screen.queryByText(/Not joined yet/)).not.toBeInTheDocument();
   });
 
-  it("keeps Add disabled until something is typed", async () => {
-    render(<AccessList entries={[]} />);
-    const button = screen.getByRole("button", { name: "Add email" });
-    expect(button).toBeDisabled();
-    await userEvent.type(screen.getByLabelText("Add an email"), "a@b.co");
-    expect(button).toBeEnabled();
+  it("copies an invite with the sign-up link", async () => {
+    const user = userEvent.setup();
+    render(<AccessList pending={pending} />);
+    await user.click(screen.getByRole("button", { name: "Copy invite for waiting@x.gg" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Invite copied"));
+    expect(await navigator.clipboard.readText()).toContain("/auth/sign-up");
   });
 
   it("adds an email, confirms with a toast, clears the field and keeps focus there", async () => {
-    render(<AccessList entries={[]} />);
-    const field = screen.getByLabelText("Add an email");
+    render(<AccessList pending={[]} />);
+    const field = screen.getByLabelText("Email");
     await userEvent.type(field, "New@B.co");
     await userEvent.click(screen.getByRole("button", { name: "Add email" }));
     await waitFor(() => expect(add).toHaveBeenCalledWith("New@B.co"));
@@ -60,8 +56,8 @@ describe("AccessList", () => {
 
   it("shows a refused add as an inline alert tied to the field", async () => {
     add.mockResolvedValue({ error: "That email is already on the list." });
-    render(<AccessList entries={[]} />);
-    const field = screen.getByLabelText("Add an email");
+    render(<AccessList pending={[]} />);
+    const field = screen.getByLabelText("Email");
     await userEvent.type(field, "a@b.co");
     await userEvent.click(screen.getByRole("button", { name: "Add email" }));
     const alert = await screen.findByRole("alert");
@@ -76,25 +72,25 @@ describe("AccessList", () => {
     remove.mockImplementation(
       () => new Promise((resolve) => setTimeout(() => resolve({ success: true }), 50))
     );
-    render(<AccessList entries={entries} />);
+    render(<AccessList pending={pending} />);
     await userEvent.click(screen.getByRole("button", { name: "Remove waiting@x.gg" }));
     expect(screen.getByText(/waiting@x.gg will no longer be able/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(remove).toHaveBeenCalledWith("waiting@x.gg"));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Removed from the list"));
-    await waitFor(() => expect(screen.getByLabelText("Add an email")).toHaveFocus());
+    await waitFor(() => expect(screen.getByLabelText("Email")).toHaveFocus());
   });
 
   it("moves focus to the email field when the row that asked is already gone", async () => {
-    const { rerender } = render(<AccessList entries={entries} />);
+    const { rerender } = render(<AccessList pending={pending} />);
     await userEvent.click(screen.getByRole("button", { name: "Remove waiting@x.gg" }));
-    rerender(<AccessList entries={[entries[0]]} />);
+    rerender(<AccessList pending={[]} />);
     await userEvent.click(screen.getByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(screen.getByLabelText("Add an email")).toHaveFocus());
+    await waitFor(() => expect(screen.getByLabelText("Email")).toHaveFocus());
   });
 
   it("keeps the entry when the admin cancels", async () => {
-    render(<AccessList entries={entries} />);
+    render(<AccessList pending={pending} />);
     await userEvent.click(screen.getByRole("button", { name: "Remove waiting@x.gg" }));
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(remove).not.toHaveBeenCalled();
@@ -102,7 +98,7 @@ describe("AccessList", () => {
 
   it("reports a refused removal", async () => {
     remove.mockResolvedValue({ error: "That person already has an account." });
-    render(<AccessList entries={entries} />);
+    render(<AccessList pending={pending} />);
     await userEvent.click(screen.getByRole("button", { name: "Remove waiting@x.gg" }));
     await userEvent.click(screen.getByRole("button", { name: "Remove" }));
     await waitFor(() =>

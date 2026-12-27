@@ -24,6 +24,10 @@ export async function updateUserRoleAction(userId: string, role: Role): Promise<
   const parsed = updateRoleSchema.safeParse({ userId, role });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
+  if (parsed.data.userId === currentUser.id && parsed.data.role !== Role.ADMIN) {
+    return { error: "You can't change your own role." };
+  }
+
   await prisma.user.update({
     where: { id: parsed.data.userId },
     data: { role: parsed.data.role },
@@ -45,6 +49,10 @@ const memberSchema = z.object({
     .string()
     .trim()
     .regex(/^(\d{17,20})?$/, "A Discord ID is 17 to 20 digits"),
+  /** Set when the address was picked from the suggestions. */
+  position: z
+    .object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) })
+    .optional(),
 });
 
 /** An admin correcting another member's details. Email and sign-in methods stay the member's own. */
@@ -58,7 +66,7 @@ export async function updateMemberAction(
 
   const parsed = memberSchema.safeParse(values);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
-  const { userId, name, homeAddress, discordId } = parsed.data;
+  const { userId, name, homeAddress, discordId, position } = parsed.data;
 
   const member = await prisma.user.findUnique({
     where: { id: userId },
@@ -67,7 +75,10 @@ export async function updateMemberAction(
   if (!member) return { error: "That member no longer exists." };
 
   // null means the address did not change, so its map position is left alone
-  const home = await locateAddress(homeAddress || null, member.homeAddress);
+  const home =
+    position && homeAddress && homeAddress !== member.homeAddress
+      ? { address: homeAddress, lat: position.lat, lon: position.lon }
+      : await locateAddress(homeAddress || null, member.homeAddress);
   if (home && "error" in home) return { error: home.error! };
 
   try {

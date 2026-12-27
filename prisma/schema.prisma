@@ -473,10 +473,14 @@ model HangoutGuest {
 
   /// The car they rode in, when it is on the hangout.
   carId String?
-  car   HangoutCar? @relation(fields: [carId], references: [id], onDelete: SetNull)
+  car   HangoutCar? @relation("GuestRide", fields: [carId], references: [id], onDelete: SetNull)
 
   hangoutId String
   hangout   Hangout @relation(fields: [hangoutId], references: [id], onDelete: Cascade)
+
+  drives     HangoutCar?        @relation("GuestDriver")
+  passengers HangoutPassenger[]
+  transit    HangoutTransit[]
 
   @@index([hangoutId])
   @@map("hangout_guests")
@@ -670,12 +674,15 @@ model HangoutCar {
   hangoutId String
   hangout   Hangout @relation(fields: [hangoutId], references: [id], onDelete: Cascade)
 
-  driverId String
-  driver   User   @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  /// Exactly one of the two drivers is set (database check).
+  driverId      String?
+  driver        User?         @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  driverGuestId String?       @unique
+  driverGuest   HangoutGuest? @relation("GuestDriver", fields: [driverGuestId], references: [id], onDelete: Cascade)
 
   riders     HangoutRider[]
   passengers HangoutPassenger[]
-  guests     HangoutGuest[]
+  guests     HangoutGuest[]     @relation("GuestRide")
 
   @@unique([hangoutId, driverId])
   @@map("hangout_cars")
@@ -713,13 +720,16 @@ model HangoutPassenger {
   carId String
   car   HangoutCar @relation(fields: [carId], references: [id], onDelete: Cascade)
 
-  userId String
-  user   User   @relation("PassengerUser", fields: [userId], references: [id], onDelete: Cascade)
+  userId  String?
+  user    User?         @relation("PassengerUser", fields: [userId], references: [id], onDelete: Cascade)
+  guestId String?
+  guest   HangoutGuest? @relation(fields: [guestId], references: [id], onDelete: Cascade)
 
   viaUserId String?
   viaUser   User?   @relation("PassengerVia", fields: [viaUserId], references: [id], onDelete: Cascade)
 
   @@unique([hangoutId, userId, direction])
+  @@unique([guestId, direction])
   @@index([carId])
   @@map("hangout_passengers")
 }
@@ -748,10 +758,13 @@ model HangoutTransit {
   hangoutId String
   hangout   Hangout @relation(fields: [hangoutId], references: [id], onDelete: Cascade)
 
-  userId String
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId  String?
+  user    User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  guestId String?
+  guest   HangoutGuest? @relation(fields: [guestId], references: [id], onDelete: Cascade)
 
   @@unique([hangoutId, userId, direction])
+  @@unique([guestId, direction])
   @@map("hangout_transit")
 }
 

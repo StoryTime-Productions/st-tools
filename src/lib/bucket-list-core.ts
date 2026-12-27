@@ -225,16 +225,35 @@ export function canManageItem(
   return item.suggestedById !== null && item.suggestedById === actor.id;
 }
 
-/** The list page columns, oldest first inside each; Done is newest first. */
+/** The list page columns, newest first inside each. */
 export function groupByStatus(items: BucketItemView[]): Record<BucketStatus, BucketItemView[]> {
   const grouped: Record<BucketStatus, BucketItemView[]> = { TODO: [], IN_PLAN: [], DONE: [] };
   for (const item of items) grouped[item.status].push(item);
   const byCreated = (a: BucketItemView, b: BucketItemView) =>
-    a.createdAt.getTime() - b.createdAt.getTime();
+    b.createdAt.getTime() - a.createdAt.getTime();
   grouped.TODO.sort(byCreated);
   grouped.IN_PLAN.sort(byCreated);
   grouped.DONE.sort(
     (a, b) => (b.doneAt ?? b.createdAt).getTime() - (a.doneAt ?? a.createdAt).getTime()
   );
   return grouped;
+}
+
+/**
+ * A column split under season headings: newest year first and Winter, Fall, Summer, Spring inside a
+ * year, then seasons with no year, then "No season". Items keep the order they came in.
+ * `keepOrder` leaves the groups in that order too: Done arrives sorted by event date, and a January
+ * event is in that year's "Winter", which the season rank would put above its summer.
+ */
+export function groupBySeason(items: BucketItemView[], { keepOrder = false } = {}) {
+  const groups = new Map<string, { label: string; rank: number; items: BucketItemView[] }>();
+  for (const item of items) {
+    const label = seasonLabel(item.season, item.seasonYear) ?? "No season";
+    const rank = item.season ? (item.seasonYear ?? 0) * 10 + SEASONS.indexOf(item.season) : -1;
+    const group = groups.get(label) ?? { label, rank, items: [] };
+    group.items.push(item);
+    groups.set(label, group);
+  }
+  const found = [...groups.values()];
+  return keepOrder ? found : found.sort((a, b) => b.rank - a.rank);
 }

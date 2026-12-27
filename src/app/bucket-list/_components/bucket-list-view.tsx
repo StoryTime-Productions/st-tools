@@ -5,6 +5,7 @@ import { ItemModal, MissingItemModal } from "@/app/bucket-list/_components/item-
 import { Card, CardContent } from "@/components/ui/card";
 import {
   BUCKET_STATUSES,
+  groupBySeason,
   statusLabel,
   type BucketItemView,
   type BucketStatus,
@@ -37,6 +38,46 @@ function EmptyColumn({ status }: { status: BucketStatus }) {
         <p className="text-muted-foreground max-w-xs text-sm leading-6">{copy.hint}</p>
       </CardContent>
     </Card>
+  );
+}
+
+function SeasonGroups({
+  items,
+  keepOrder,
+  viewer,
+  members,
+}: {
+  items: BucketItemView[];
+  keepOrder: boolean;
+  viewer: BucketViewer;
+  members: { id: string; name: string }[] | null;
+}) {
+  const groups = groupBySeason(items, { keepOrder });
+  // a column with nothing but "No season" keeps the heading for screen readers only
+  const unlabelled = groups.length === 1 && groups[0]?.label === "No season";
+  return (
+    <div className="space-y-5">
+      {groups.map((group) => (
+        <div key={group.label} className="space-y-3">
+          <h3
+            className={
+              unlabelled
+                ? "sr-only"
+                : "text-muted-foreground after:bg-border flex items-center gap-3 px-1 text-sm font-semibold after:h-px after:flex-1"
+            }
+          >
+            {group.label}
+          </h3>
+          <ul className="space-y-3">
+            {group.items.map((item) => (
+              <li key={item.id}>
+                <BucketItemCard item={item} viewer={viewer} members={members} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -86,7 +127,7 @@ export function BucketListView({
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-3">
+        <div className="grid grid-cols-1 items-start gap-10 xl:grid-cols-3 xl:gap-6">
           {BUCKET_STATUSES.map((status) => (
             <section key={status} aria-labelledby={`bucket-${status}`} className="space-y-3">
               <h2
@@ -99,13 +140,12 @@ export function BucketListView({
               {grouped[status].length === 0 ? (
                 <EmptyColumn status={status} />
               ) : (
-                <ul className="space-y-3">
-                  {grouped[status].map((item) => (
-                    <li key={item.id}>
-                      <BucketItemCard item={item} viewer={viewer} members={members} />
-                    </li>
-                  ))}
-                </ul>
+                <SeasonGroups
+                  items={grouped[status]}
+                  keepOrder={status === "DONE"}
+                  viewer={viewer}
+                  members={members}
+                />
               )}
             </section>
           ))}

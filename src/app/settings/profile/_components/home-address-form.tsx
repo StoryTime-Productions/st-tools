@@ -4,8 +4,8 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { updateHomeAddressAction } from "@/app/actions/profile";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { AddressField } from "@/components/address-field";
+import type { GeocodedAddress } from "@/lib/tomtom";
 
 export function HomeAddressForm({
   initialAddress,
@@ -16,18 +16,22 @@ export function HomeAddressForm({
 }) {
   const [value, setValue] = useState(initialAddress ?? "");
   const [saved, setSaved] = useState({ address: initialAddress, located: initialLocated });
+  const [picked, setPicked] = useState<GeocodedAddress | null>(null);
   const [isPending, startTransition] = useTransition();
-
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     startTransition(async () => {
-      const result = await updateHomeAddressAction(value);
+      const result = await updateHomeAddressAction(
+        value,
+        picked ? { lat: picked.lat, lon: picked.lon } : undefined
+      ).catch(() => ({ error: "Couldn't save the address. Try again." }));
       if ("error" in result) {
         toast.error(result.error);
         return;
       }
       setSaved(result);
       setValue(result.address ?? "");
+      setPicked(null);
       toast.success(result.address ? "Home address saved" : "Home address cleared");
     });
   }
@@ -35,16 +39,15 @@ export function HomeAddressForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-3">
       <div className="space-y-2">
-        <Label htmlFor="home-address" className="sr-only">
-          Home address
-        </Label>
-        <Input
-          id="home-address"
+        <AddressField
+          label="Home address"
           value={value}
-          onChange={(event) => setValue(event.target.value)}
-          placeholder="123 King St W, Toronto"
-          autoComplete="street-address"
+          onChange={(next, match) => {
+            setValue(next);
+            setPicked(match);
+          }}
         />
+        {picked ? <p className="text-sm break-words">Selected: {picked.address}</p> : null}
         <p className="text-muted-foreground text-xs">
           Visible to the team for hangout carpools. Leave empty to remove it.
         </p>

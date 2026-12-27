@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   arrowsAlong,
   buildCommuteMap,
+  offsetPath,
   toMapCar,
   toMapTransit,
   CAR_COLORS,
@@ -559,5 +560,51 @@ describe("arrowsAlong", () => {
       const longer = { ...route, points: [...route.points, [8, 8]] as [number, number][] };
       expect(buildCommuteMap(stops, [], longer).between?.dashed).toBe(true);
     });
+  });
+});
+
+describe("buildCommuteMap, a driver who lives where the hangout is", () => {
+  it("draws no line for a trip that goes nowhere", () => {
+    const host = car({
+      startLat: 5,
+      startLon: 5,
+      schedule: {
+        there: trip([
+          [5, 5],
+          [6, 6],
+          [5, 5],
+        ]),
+        back: trip([
+          [5, 5],
+          [5.0001, 5],
+        ]),
+      },
+    });
+    const [built] = buildCommuteMap([stop("Home", 5, 5)], [host]).cars;
+    expect(built.trips).toEqual(["there"]);
+  });
+});
+
+describe("offsetPath", () => {
+  const east = [
+    { x: 0, y: 0 },
+    { x: 10, y: 0 },
+  ];
+
+  it("moves a line to the right of its travel, so opposite directions part", () => {
+    expect(offsetPath(east, 4).map((p) => p.y)).toEqual([4, 4]);
+    expect(offsetPath([...east].reverse(), 4).map((p) => p.y)).toEqual([-4, -4]);
+    expect(offsetPath(east, 0)).toBe(east);
+  });
+
+  it("copes with corners, hairpins and repeated points", () => {
+    const [, corner] = offsetPath([...east, { x: 10, y: 10 }], 2);
+    expect(Math.hypot(corner.x - 10, corner.y)).toBeCloseTo(2);
+    expect(offsetPath([...east, { x: 0, y: 0 }], 2)[1]).toEqual({ x: 10, y: -2 });
+    const still = [
+      { x: 1, y: 1 },
+      { x: 1, y: 1 },
+    ];
+    expect(offsetPath(still, 3)).toEqual(still);
   });
 });

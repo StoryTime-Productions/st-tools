@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
-import { geocodeAddress } from "@/lib/tomtom";
+import { geocodeAddress, suggestAddresses, type GeocodedAddress } from "@/lib/tomtom";
 
 export type ProfileActionResult = { error: string } | { success: true };
 
@@ -49,9 +49,34 @@ export type HomeAddressResult =
   | { error: string }
   | { success: true; address: string | null; located: boolean };
 
-export async function updateHomeAddressAction(input: string): Promise<HomeAddressResult> {
+const positionSchema = z.object({
+  lat: z.number().min(-90).max(90),
+  lon: z.number().min(-180).max(180),
+});
+
+/** Matches shown under the home address field while it is being typed. */
+export async function suggestAddressesAction(input: string): Promise<GeocodedAddress[]> {
+  const parsed = z.string().trim().min(4).max(300).safeParse(input);
+  if (!parsed.success) return [];
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return [];
+
+  return suggestAddresses(parsed.data);
+}
+
+/** `picked` is the position of a chosen suggestion, so what was chosen is what gets saved. */
+export async function updateHomeAddressAction(
+  input: string,
+  picked?: z.infer<typeof positionSchema>
+): Promise<HomeAddressResult> {
   const parsed = z.string().trim().max(300, "Address is too long").safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const position = positionSchema.optional().safeParse(picked);
+  if (!position.success) return { error: "That location isn't valid." };
 
   const supabase = await createClient();
   const {
@@ -59,7 +84,11 @@ export async function updateHomeAddressAction(input: string): Promise<HomeAddres
   } = await supabase.auth.getUser();
   if (!user) return { error: "Not authenticated" };
 
-  const match = parsed.data ? await geocodeAddress(parsed.data) : null;
+  const match = !parsed.data
+    ? null
+    : position.data
+      ? { address: parsed.data, ...position.data }
+      : await geocodeAddress(parsed.data);
   if (match === "no-match") return { error: "Couldn't find that address. Check it and try again." };
 
   const address = match?.address ?? (parsed.data || null);

@@ -69,6 +69,29 @@ describe("BucketListView", () => {
     expect(screen.getByRole("button", { name: "Add an item" })).toBeVisible();
   });
 
+  it("puts a column's cards under season headings", () => {
+    render(
+      <BucketListView
+        grouped={{
+          TODO: [
+            { ...item("Camping", "TODO"), season: "SUMMER", seasonYear: 2027 },
+            item("Karaoke", "TODO"),
+          ],
+          IN_PLAN: [],
+          DONE: [],
+        }}
+        viewer={viewer}
+      />
+    );
+
+    const todo = screen.getByRole("region", { name: /To do/ });
+    expect(
+      within(todo)
+        .getAllByRole("heading", { level: 3 })
+        .map((heading) => heading.textContent)
+    ).toEqual(["Summer 2027", "No season"]);
+  });
+
   it("gives an empty column its own hint while other columns have items", () => {
     render(
       <BucketListView
