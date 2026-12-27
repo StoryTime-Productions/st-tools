@@ -40,6 +40,19 @@ function duration(minutes: number) {
   return [hours ? `${hours} h` : "", rest ? `${rest} min` : ""].filter(Boolean).join(" ");
 }
 
+interface CancelledHangout {
+  id: string;
+  title: string;
+  startSlot: string | null;
+  createdAt: Date;
+}
+
+const TAG_DATE = new Intl.DateTimeFormat("en-CA", {
+  month: "short",
+  day: "numeric",
+  timeZone: "America/Toronto",
+});
+
 function People({ item }: { item: BucketItemView }) {
   if (item.people.length === 0) return null;
   return (
@@ -111,7 +124,9 @@ function Details({
   canEdit,
   onEdit,
   editButtonRef,
+  cancelled,
 }: {
+  cancelled: CancelledHangout[];
   item: BucketItemView;
   /** The single-column modal, whose close button is over this column. */
   narrow: boolean;
@@ -175,6 +190,25 @@ function Details({
       <DialogDescription asChild>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Badge variant="outline">{statusLabel(item.status)}</Badge>
+          {cancelled.map((hangout) => {
+            const day = hangout.startSlot
+              ? new Date(`${hangout.startSlot.slice(0, 10)}T12:00:00Z`)
+              : hangout.createdAt;
+            return (
+              <Badge key={hangout.id} variant="destructive" asChild>
+                <Link
+                  href={`/hub/hangouts/${hangout.id}`}
+                  title={hangout.title}
+                  className="max-md:px-3 max-md:py-2"
+                >
+                  Cancelled
+                  {/* a date only when there are several to tell apart */}
+                  {cancelled.length > 1 ? ` · ${TAG_DATE.format(day)}` : null}
+                  <span className="sr-only">: open {hangout.title}</span>
+                </Link>
+              </Badge>
+            );
+          })}
           {item.doneAt ? (
             <span>
               {DATE.format(new Date(`${doneDay(item.hangoutSlot, item.doneAt)}T12:00:00Z`))}
@@ -245,8 +279,10 @@ const COLUMN_CAP_PHONE = "max-sm:[&>[data-slot=scroll-area-viewport]]:max-h-[cal
 export function ItemModal({
   item,
   timeline,
+  cancelled = [],
   viewer,
 }: {
+  cancelled?: CancelledHangout[];
   item: BucketItemView;
   timeline: TimelineEntryView[];
   viewer: BucketViewer;
@@ -304,6 +340,7 @@ export function ItemModal({
               canEdit={canEdit}
               onEdit={() => setEditing(true)}
               editButtonRef={editButton}
+              cancelled={cancelled}
             />
             {hasHangout ? (
               <div className={cn("border-t p-5", twoColumns && "md:hidden")}>

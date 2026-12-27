@@ -187,11 +187,11 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
     <div className="space-y-6 pb-24 lg:pb-0">
       <LiveRefresh hangoutId={hangout.id} />
       <Link
-        href="/hub"
-        className="text-muted-foreground hover:text-foreground inline-flex items-center gap-2 text-sm"
+        href="/bucket-list"
+        className="text-muted-foreground hover:text-foreground inline-flex items-center gap-2 text-sm max-md:min-h-11"
       >
         <ArrowLeft className="size-4" />
-        Hub
+        Touching Grass
       </Link>
 
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
