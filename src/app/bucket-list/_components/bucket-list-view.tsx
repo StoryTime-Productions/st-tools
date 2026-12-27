@@ -1,11 +1,14 @@
 import { ListChecks } from "lucide-react";
 import { BucketItemCard } from "@/app/bucket-list/_components/bucket-item-card";
 import { BucketItemDialog } from "@/app/bucket-list/_components/bucket-item-dialog";
+import { NeedsYou } from "@/app/bucket-list/_components/needs-you";
+import { HangoutDialog } from "@/app/hub/_components/hangout-dialog";
 import { ItemModal, MissingItemModal } from "@/app/bucket-list/_components/item-modal";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   BUCKET_STATUSES,
   groupBySeason,
+  itemsNeedingYou,
   statusLabel,
   type BucketItemView,
   type BucketStatus,
@@ -44,15 +47,26 @@ function EmptyColumn({ status }: { status: BucketStatus }) {
 function SeasonGroups({
   items,
   keepOrder,
+  settlingFirst,
   viewer,
   members,
 }: {
   items: BucketItemView[];
   keepOrder: boolean;
+  settlingFirst: boolean;
   viewer: BucketViewer;
   members: { id: string; name: string }[] | null;
 }) {
-  const groups = groupBySeason(items, { keepOrder });
+  const settling = settlingFirst
+    ? items.filter((item) => item.hangoutState?.phase === "SETTLING_UP")
+    : [];
+  const groups = [
+    ...(settling.length > 0 ? [{ label: "Settling up", items: settling }] : []),
+    ...groupBySeason(
+      items.filter((item) => !settling.includes(item)),
+      { keepOrder }
+    ),
+  ];
   // a column with nothing but "No season" keeps the heading for screen readers only
   const unlabelled = groups.length === 1 && groups[0]?.label === "No season";
   return (
@@ -109,8 +123,23 @@ export function BucketListView({
           <h1 className="text-xl font-semibold tracking-tight">Touching Grass</h1>
           <p className="text-muted-foreground text-sm">Things the group wants to do.</p>
         </div>
-        <BucketItemDialog />
+        <div className="flex gap-2 max-sm:w-full max-sm:[&>button]:h-11 max-sm:[&>button]:flex-1">
+          {viewer.role === "ADMIN" && grouped.TODO.length > 0 ? (
+            <HangoutDialog
+              triggerVariant="outline"
+              items={grouped.TODO.map(({ id, title, notes }) => ({
+                id,
+                title,
+                notes,
+                detail: "",
+              }))}
+            />
+          ) : null}
+          <BucketItemDialog />
+        </div>
       </div>
+
+      <NeedsYou items={itemsNeedingYou(grouped)} />
 
       {total === 0 ? (
         <Card className="border-border/70 bg-background/85 rounded-3xl shadow-none">
@@ -142,7 +171,8 @@ export function BucketListView({
               ) : (
                 <SeasonGroups
                   items={grouped[status]}
-                  keepOrder={status === "DONE"}
+                  keepOrder={status !== "TODO"}
+                  settlingFirst={status === "DONE"}
                   viewer={viewer}
                   members={members}
                 />

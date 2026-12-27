@@ -317,7 +317,6 @@ export const OPS: Record<string, Op> = {
       bucketItemId: id,
       title: z.string().min(1).max(120),
       description: text(5000),
-      discordThreadUrl: text(300),
     }),
     (args, ctx) =>
       ctx.admin(async () =>
@@ -325,18 +324,16 @@ export const OPS: Record<string, Op> = {
           await createHangoutAction({
             ...args,
             description: args.description ?? null,
-            discordThreadUrl: args.discordThreadUrl ?? null,
           })
         )
       )
   ),
   "hangout.update": op(
-    "Change title, description or Discord thread link.",
+    "Change title or description. STBot manages the Discord thread.",
     o({
       hangoutId,
       title: z.string().min(1).max(120),
       description: text(5000),
-      discordThreadUrl: text(300),
     }),
     (args, ctx) =>
       ctx.admin(async () =>
@@ -344,7 +341,6 @@ export const OPS: Record<string, Op> = {
           await updateHangoutAction({
             ...args,
             description: args.description ?? null,
-            discordThreadUrl: args.discordThreadUrl ?? null,
           })
         )
       )

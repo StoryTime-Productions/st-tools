@@ -47,7 +47,6 @@ const HANGOUT = {
   id: "h1",
   title: "Beach day",
   description: "Bring sunscreen",
-  discordThreadUrl: null,
 };
 
 /** Answers the in-app confirm dialog by clicking one of its buttons. */
@@ -76,15 +75,12 @@ describe("HangoutDialog", () => {
     expect(screen.getByLabelText("Description")).toHaveValue("Bring a tent");
 
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Picnic" } });
-    fireEvent.change(screen.getByLabelText("Discord thread link"), {
-      target: { value: " https://example.com " },
-    });
+    expect(screen.queryByLabelText("Discord thread link")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Create hangout" }));
     await waitFor(() => expect(toastMocks.error).toHaveBeenCalled());
     expect(actionMocks.createHangoutAction).toHaveBeenCalledWith({
       title: "Picnic",
       description: "Bring a tent",
-      discordThreadUrl: "https://example.com",
       bucketItemId: "b1",
     });
 
@@ -156,7 +152,6 @@ describe("HangoutDialog", () => {
       hangoutId: "h1",
       title: "Beach day",
       description: null,
-      discordThreadUrl: null,
     });
     expect(routerMocks.push).not.toHaveBeenCalled();
     expect(routerMocks.refresh).toHaveBeenCalled();

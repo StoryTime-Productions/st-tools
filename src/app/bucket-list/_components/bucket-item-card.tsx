@@ -39,7 +39,7 @@ import {
   type BucketItemView,
   type BucketStatus,
 } from "@/lib/bucket-list-core";
-import { projectInitials } from "@/lib/hub-format";
+import { formatDeadline, projectInitials } from "@/lib/hub-format";
 import { cn } from "@/lib/utils";
 
 const STATUS_ICON: Record<BucketStatus, typeof Circle> = {
@@ -47,6 +47,19 @@ const STATUS_ICON: Record<BucketStatus, typeof Circle> = {
   IN_PLAN: CalendarClock,
   DONE: CheckCircle2,
 };
+
+// an ended hangout stays in In plan until the bot moves it to Done
+const PHASE_LABEL = {
+  COLLECTING: "Collecting availability",
+  SCHEDULED: "Scheduled",
+  SETTLING_UP: "Ended",
+  DONE: "Ended",
+};
+
+function answerBy(item: BucketItemView) {
+  const deadline = item.hangoutState?.deadline;
+  return deadline ? `Answer by ${formatDeadline(deadline)}` : "No date yet";
+}
 
 export function BucketItemCard({
   item,
@@ -61,6 +74,7 @@ export function BucketItemCard({
   const [isPending, startTransition] = useTransition();
   const [editing, setEditing] = useState(false);
   const [planning, setPlanning] = useState(false);
+  const [brokenCover, setBrokenCover] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
   // the menu item that opens the edit dialog or the delete confirm is gone by the time they close
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -180,7 +194,16 @@ export function BucketItemCard({
   }
 
   return (
-    <article className="border-border/70 bg-background/85 relative flex items-start gap-1 rounded-3xl border p-3 pr-2">
+    <article className="border-border/70 bg-background/85 relative flex flex-wrap items-start gap-1 overflow-hidden rounded-3xl border p-3 pr-2">
+      {item.hangoutCoverUrl && !brokenCover ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={item.hangoutCoverUrl}
+          alt=""
+          onError={() => setBrokenCover(true)}
+          className="bg-muted -mx-3 -mt-3 mr-[-0.5rem] mb-1 h-24 w-[calc(100%+1.25rem)] max-w-none object-cover"
+        />
+      ) : null}
       <div
         className={cn(
           "flex size-11 shrink-0 items-center justify-center sm:size-9",
@@ -220,9 +243,17 @@ export function BucketItemCard({
           >
             <CalendarDays aria-hidden="true" className="size-4 shrink-0" />
             <span className="sr-only">Hangout: </span>
-            {item.hangoutSlot ? slotDateLabel(item.hangoutSlot) : "Collecting availability"}
+            {item.hangoutSlot ? slotDateLabel(item.hangoutSlot) : answerBy(item)}
             {item.hangoutTitle && item.hangoutTitle !== item.title ? ` · ${item.hangoutTitle}` : ""}
           </Link>
+        ) : null}
+        {item.hangoutState ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge variant="secondary">{PHASE_LABEL[item.hangoutState.phase]}</Badge>
+            {item.hangoutState.deadlinePassed ? (
+              <Badge variant="outline">Deadline passed</Badge>
+            ) : null}
+          </div>
         ) : null}
         {item.tags.length > 0 ? (
           <div className="flex flex-wrap items-center gap-1.5">

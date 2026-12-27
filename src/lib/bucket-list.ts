@@ -10,9 +10,10 @@ import {
   type BucketPerson,
   type BucketStop,
   type BucketStatus,
+  type HangoutState,
 } from "@/lib/bucket-list-core";
 import { listFolderPhotos } from "@/lib/drive";
-import { hangoutEnded } from "@/lib/lifecycle";
+import { hangoutEnded, hangoutPhase, unpaidCount, type ShareMoney } from "@/lib/lifecycle";
 import { scheduleStops, timeText } from "@/lib/itinerary";
 
 export * from "@/lib/bucket-list-core";
@@ -31,6 +32,15 @@ const itemInclude = {
       coverImageUrl: true,
       status: true,
       startSlot: true,
+      availabilityDeadline: true,
+      availability: { select: { userId: true } },
+      costs: {
+        select: {
+          shares: {
+            select: { userId: true, status: true, amountCents: true, paidCents: true },
+          },
+        },
+      },
       stops: {
         select: { durationMinutes: true, arriveBy: true, type: true, title: true },
         orderBy: { position: "asc" as const },
@@ -63,6 +73,9 @@ type ItemRow = {
   createdAt: Date;
   suggestedBy: { name: string | null } | null;
   hangouts: {
+    availabilityDeadline?: Date | null;
+    availability?: { userId: string }[];
+    costs?: { shares: (ShareMoney & { userId: string })[] }[];
     id: string;
     title: string;
     description: string | null;
@@ -117,7 +130,36 @@ function stopsOf(hangout: ItemRow["hangouts"][number] | null): BucketStop[] {
   );
 }
 
-function toView(row: ItemRow): BucketItemView {
+function stateOf(
+  hangout: ItemRow["hangouts"][number] | null,
+  viewerId: string | undefined
+): HangoutState | null {
+  if (!hangout) return null;
+  const shares = (hangout.costs ?? []).flatMap((cost) => cost.shares);
+  const unpaid = unpaidCount(shares);
+  const phase = hangoutPhase(hangout, hangout.stops, unpaid);
+  if (phase === "CANCELLED") return null;
+  const deadline = hangout.availabilityDeadline ?? null;
+  const deadlinePassed =
+    phase === "COLLECTING" && deadline !== null && deadline.getTime() < Date.now();
+  return {
+    phase,
+    unpaid,
+    toConfirm: shares.filter((share) => share.status === "SENT").length,
+    deadline: deadline?.toISOString() ?? null,
+    deadlinePassed,
+    needsAvailability:
+      phase === "COLLECTING" &&
+      !deadlinePassed &&
+      !!viewerId &&
+      !(hangout.availability ?? []).some((answer) => answer.userId === viewerId),
+    owedCents: shares
+      .filter((share) => share.userId === viewerId && share.status === "UNPAID")
+      .reduce((sum, share) => sum + Math.max(0, share.amountCents - share.paidCents), 0),
+  };
+}
+
+function toView(row: ItemRow, viewerId?: string): BucketItemView {
   const hangout = row.hangouts[0] ?? null;
   // a Done item's season and year are not chosen: they follow the day the hangout happened
   const day = row.status === "DONE" ? doneDay(hangout?.startSlot ?? null, row.doneAt) : null;
@@ -152,13 +194,14 @@ function toView(row: ItemRow): BucketItemView {
     hangoutSlot: hangout?.startSlot ?? null,
     eventStart: hangout?.startSlot?.slice(11, 16) ?? null,
     eventMinutes: mainStop?.durationMinutes ?? null,
+    hangoutState: stateOf(hangout, viewerId),
   };
 }
 
 /** Every item, grouped into the three list columns. The list is shared, so there is no per-viewer filtering. */
-export async function getBucketList() {
+export async function getBucketList(viewerId?: string) {
   const rows = await prisma.bucketItem.findMany({ include: itemInclude });
-  return groupByStatus(rows.map(toView));
+  return groupByStatus(rows.map((row) => toView(row, viewerId)));
 }
 
 /**

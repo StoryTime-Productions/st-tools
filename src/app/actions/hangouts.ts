@@ -32,14 +32,6 @@ const NOT_COLLECTING = "Hangout not found or no longer collecting availability";
 const hangoutDetailsSchema = z.object({
   title: z.string().trim().min(1, "Title is required").max(120, "Title is too long"),
   description: z.string().trim().max(5000, "Description is too long").nullable(),
-  discordThreadUrl: z
-    .string()
-    .trim()
-    .regex(
-      /^https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/channels\/\d+\/\d+/,
-      "Thread link must be a discord.com/channels/... link"
-    )
-    .nullable(),
 });
 
 const updateHangoutSchema = hangoutDetailsSchema.extend({ hangoutId: z.string().uuid() });
@@ -90,7 +82,6 @@ export async function createHangoutAction(
         data: {
           title: parsed.data.title,
           description: parsed.data.description || null,
-          discordThreadUrl: parsed.data.discordThreadUrl || null,
           bucketItemId: parsed.data.bucketItemId,
         },
         select: { id: true },
@@ -128,7 +119,6 @@ export async function updateHangoutAction(
     data: {
       title: parsed.data.title,
       description: parsed.data.description || null,
-      discordThreadUrl: parsed.data.discordThreadUrl || null,
     },
   });
   if (result.count === 0) return { error: NOT_FOUND };

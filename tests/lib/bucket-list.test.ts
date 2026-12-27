@@ -15,6 +15,7 @@ import {
   noteProse,
   noteWhere,
   statusLabel,
+  unpaidLabel,
   type BucketItemView,
 } from "@/lib/bucket-list-core";
 
@@ -331,6 +332,55 @@ describe("bucket list queries", () => {
     });
   });
 
+  it("works out what the viewer still has to answer or pay", async () => {
+    const share = (userId: string, status: string, paidCents = 0) => ({
+      userId,
+      status,
+      amountCents: 2000,
+      paidCents,
+    });
+    const base = row().hangouts[0];
+    const collecting = row({
+      hangouts: [
+        {
+          ...base,
+          status: "COLLECTING",
+          startSlot: null,
+          availabilityDeadline: new Date("2999-01-01T00:00:00Z"),
+          availability: [{ userId: "someone-else" }],
+        },
+      ],
+    });
+    const owing = row({
+      id: "b2",
+      status: "DONE",
+      hangouts: [
+        {
+          ...base,
+          costs: [{ shares: [share("me", "UNPAID", 150), share("other", "SENT")] }],
+        },
+      ],
+    });
+    const { getBucketList } = await load({
+      findMany: vi.fn().mockResolvedValue([collecting, owing]),
+    });
+    const list = await getBucketList("me");
+
+    expect(list.IN_PLAN[0].hangoutState).toMatchObject({
+      phase: "COLLECTING",
+      needsAvailability: true,
+      deadlinePassed: false,
+      owedCents: 0,
+    });
+    expect(list.DONE[0].hangoutState).toMatchObject({
+      phase: "SETTLING_UP",
+      unpaid: 2,
+      toConfirm: 1,
+      needsAvailability: false,
+      owedCents: 1850,
+    });
+  });
+
   it("shows a Done item's season and year from the day it happened, not what was saved", async () => {
     const done = row({
       id: "d1",
@@ -441,5 +491,43 @@ describe("noteProse and noteWhere", () => {
     expect(noteWhere(notes)).toBe("La Voie");
     expect(noteWhere("no place here")).toBeNull();
     expect(noteWhere(null)).toBeNull();
+  });
+});
+
+describe("hangout state on the list", () => {
+  const state = (over: object) => ({
+    phase: "COLLECTING" as const,
+    unpaid: 0,
+    toConfirm: 0,
+    deadline: null as string | null,
+    deadlinePassed: false,
+    needsAvailability: false,
+    owedCents: 0,
+    ...over,
+  });
+
+  it("orders In plan by date, then the ones still collecting by deadline", () => {
+    const plan = (id: string, over: Partial<BucketItemView>) =>
+      view(id, { status: "IN_PLAN", ...over });
+    const { IN_PLAN } = groupByStatus([
+      plan("later-deadline", { hangoutState: state({ deadline: "2027-02-01T00:00:00Z" }) }),
+      plan("second", { hangoutSlot: "2027-03-02T10:00" }),
+      plan("sooner-deadline", { hangoutState: state({ deadline: "2027-01-01T00:00:00Z" }) }),
+      plan("first", { hangoutSlot: "2027-01-05T10:00" }),
+    ]);
+    expect(IN_PLAN.map((item) => item.id)).toEqual([
+      "first",
+      "second",
+      "sooner-deadline",
+      "later-deadline",
+    ]);
+  });
+
+  it("words the money still out", () => {
+    expect(unpaidLabel(state({ phase: "SETTLING_UP", unpaid: 2 }))).toBe("2 unpaid");
+    expect(unpaidLabel(state({ phase: "SETTLING_UP", unpaid: 2, toConfirm: 1 }))).toBe(
+      "1 unpaid · 1 to confirm"
+    );
+    expect(unpaidLabel(state({ phase: "DONE" }))).toBeNull();
   });
 });

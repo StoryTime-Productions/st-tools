@@ -226,11 +226,7 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
         {canEdit ? (
           <div className="flex flex-wrap gap-2">
             {editable ? (
-              <EditHangoutDetails
-                item={editable}
-                members={members}
-                threadUrl={hangout.discordThreadUrl ?? ""}
-              />
+              <EditHangoutDetails item={editable} members={members} />
             ) : (
               <HangoutDialog hangout={hangout} />
             )}
@@ -239,11 +235,7 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
         ) : null}
         {!canEdit && editable ? (
           <div className="flex flex-wrap gap-2">
-            <EditHangoutDetails
-              item={editable}
-              members={members}
-              threadUrl={hangout.discordThreadUrl ?? ""}
-            />
+            <EditHangoutDetails item={editable} members={members} />
           </div>
         ) : null}
       </div>

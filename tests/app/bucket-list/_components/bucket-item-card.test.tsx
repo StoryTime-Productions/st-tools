@@ -150,9 +150,7 @@ describe("BucketItemCard", () => {
         viewer={owner}
       />
     );
-    expect(
-      screen.getByRole("link", { name: /Collecting availability\s*·\s*Camping/ })
-    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /No date yet\s*·\s*Camping/ })).toBeInTheDocument();
   });
 
   it("shows the hangout's description and place instead of the item's notes", () => {
