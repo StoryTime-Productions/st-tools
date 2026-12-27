@@ -9,7 +9,8 @@ async function loadPageModule() {
   vi.doMock("@/lib/hangouts", () => ({ getMemberOptions }));
   vi.doMock("@/lib/get-current-user", () => ({ getCurrentUser }));
   vi.doMock("@/lib/bucket-list", () => ({ getBucketList, withPhotoCovers }));
-  vi.doMock("@/lib/hangout-timeline", () => ({ getItemTimeline }));
+  const getCancelledHangouts = vi.fn().mockResolvedValue([]);
+  vi.doMock("@/lib/hangout-timeline", () => ({ getItemTimeline, getCancelledHangouts }));
   vi.doMock("@/app/bucket-list/_components/bucket-list-view", () => ({
     BucketListView: () => null,
   }));
@@ -79,7 +80,7 @@ describe("BucketListPage", () => {
 
     const element = await BucketListPage({ searchParams: Promise.resolve({ item: "i1" }) });
     expect(getItemTimeline).toHaveBeenCalledWith("i1");
-    expect(element?.props.modal).toEqual({ item: done, timeline });
+    expect(element?.props.modal).toEqual({ item: done, timeline, cancelled: [] });
 
     const unknown = await BucketListPage({ searchParams: Promise.resolve({ item: "nope" }) });
     expect(unknown?.props.modal).toBeNull();

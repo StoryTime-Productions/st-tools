@@ -191,8 +191,6 @@ export interface HangoutStopItem {
   costItemId: string | null;
 }
 
-const SHARE_MONEY = { status: true, amountCents: true, paidCents: true } as const;
-
 const STOP_SELECT = {
   id: true,
   type: true,
@@ -207,35 +205,6 @@ const STOP_SELECT = {
   cashCents: true,
   costItemId: true,
 } as const;
-
-export async function getHangoutSummaries(viewerId: string): Promise<HangoutCardInfo[]> {
-  const hangouts = await prisma.hangout.findMany({
-    select: {
-      id: true,
-      title: true,
-      coverImageUrl: true,
-      status: true,
-      startSlot: true,
-      availabilityDeadline: true,
-      availability: { where: { userId: viewerId }, select: { userId: true } },
-      stops: { select: { durationMinutes: true, arriveBy: true }, orderBy: { position: "asc" } },
-      costs: { select: { shares: { select: SHARE_MONEY } } },
-    },
-    orderBy: { createdAt: "desc" },
-  });
-  return hangouts.map(({ stops, costs, availability, availabilityDeadline, ...hangout }) => {
-    const unpaid = unpaidCount(costs.flatMap((cost) => cost.shares));
-    return {
-      ...hangout,
-      unpaid,
-      phase: hangoutPhase(hangout, stops, unpaid),
-      availabilityDeadline: availabilityDeadline?.toISOString() ?? null,
-      responded: availability.length > 0,
-      toConfirm: costs.flatMap((cost) => cost.shares).filter((share) => share.status === "SENT")
-        .length,
-    };
-  });
-}
 
 /** True once a Scheduled hangout's end time has passed; edits and attendance freeze then (L3). */
 export async function hangoutEnded(hangoutId: string) {

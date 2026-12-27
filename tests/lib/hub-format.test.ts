@@ -128,30 +128,24 @@ describe("formatDeadline", () => {
 });
 
 describe("past ordering", () => {
-  const item = (title: string, quarter: string | null, date: string | null = null) => ({
+  const item = (title: string, quarter: string | null) => ({
     title,
     startQuarter: quarter,
     endQuarter: quarter,
     initiativeName: null,
-    date,
   });
-  const items = [
-    item("undated", null),
-    item("older", "2026-Q1", "2026-02-01T18:00"),
-    item("early", "2026-Q3", "2026-07-02T18:00"),
-    item("late", "2026-Q3", "2026-09-20T18:00"),
-  ];
+  const items = [item("undated", null), item("older", "2026-Q1"), item("newer", "2026-Q3")];
   const titles = (list: { title: string }[]) => list.map((entry) => entry.title);
 
   it("lists the newest first and undated last, in every view", () => {
-    expect(titles(sortByLatestEnd(items))).toEqual(["late", "early", "older", "undated"]);
+    expect(titles(sortByLatestEnd(items))).toEqual(["newer", "older", "undated"]);
     const quarters = groupByQuarter(items, "No date", { newestFirst: true });
     expect(quarters.map((group) => titles(group.projects))).toEqual([
-      ["late", "early"],
+      ["newer"],
       ["older"],
       ["undated"],
     ]);
     const [group] = groupByInitiative(items, { newestFirst: true });
-    expect(titles(group.projects)).toEqual(["late", "early", "older", "undated"]);
+    expect(titles(group.projects)).toEqual(["newer", "older", "undated"]);
   });
 });

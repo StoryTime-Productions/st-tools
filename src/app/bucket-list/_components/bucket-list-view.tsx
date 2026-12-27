@@ -110,6 +110,7 @@ export function BucketListView({
   modal?: {
     item: BucketItemView;
     timeline: TimelineEntryView[];
+    cancelled?: { id: string; title: string; startSlot: string | null; createdAt: Date }[];
   } | null;
   /** `?item=` names no item on the list. */
   missingItem?: boolean;
@@ -181,7 +182,7 @@ export function BucketListView({
           ))}
         </div>
       )}
-      {modal ? <ItemModal item={modal.item} timeline={modal.timeline} viewer={viewer} /> : null}
+      {modal ? <ItemModal {...modal} viewer={viewer} /> : null}
       {missingItem ? <MissingItemModal /> : null}
     </div>
   );

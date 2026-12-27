@@ -45,3 +45,12 @@ export async function getItemTimeline(itemId: string): Promise<TimelineEntryView
     };
   });
 }
+
+/** The item's cancelled hangouts, newest first: no card lists them, so the item links to them. */
+export async function getCancelledHangouts(itemId: string) {
+  return prisma.hangout.findMany({
+    where: { bucketItemId: itemId, status: "CANCELLED" },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, title: true, startSlot: true, createdAt: true },
+  });
+}

@@ -46,6 +46,11 @@ const item = (id: string, status: BucketItemView["status"]): BucketItemView => (
 
 const viewer = { id: "u1", role: "MEMBER" as const };
 
+vi.mock("@/app/bucket-list/_components/item-modal", () => ({
+  ItemModal: () => null,
+  MissingItemModal: () => null,
+}));
+
 describe("BucketListView", () => {
   it("shows the three status columns with counts and their cards", () => {
     render(

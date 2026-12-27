@@ -62,9 +62,9 @@ export function sortBySoonestEnd<T extends Groupable>(projects: T[]): T[] {
   });
 }
 
-/** Newest first: by end quarter, then by date inside it; undated last. */
-export function sortByLatestEnd<T extends Groupable & { date?: string | null }>(items: T[]): T[] {
-  const key = (item: T) => `${item.endQuarter ?? ""} ${item.date ?? ""}`;
+/** Newest first by end quarter; undated last. */
+export function sortByLatestEnd<T extends Groupable>(items: T[]): T[] {
+  const key = (item: T) => item.endQuarter ?? "";
   return [...items].sort(
     (left, right) => key(right).localeCompare(key(left)) || left.title.localeCompare(right.title)
   );
