@@ -8,15 +8,8 @@ const refresh = vi.fn();
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("@/app/bucket-list/_components/bucket-item-dialog", () => ({
-  BucketItemDialog: ({
-    threadUrl,
-    onOpenChange,
-  }: {
-    threadUrl: string;
-    onOpenChange: (open: boolean) => void;
-  }) => (
+  BucketItemDialog: ({ onOpenChange }: { onOpenChange: (open: boolean) => void }) => (
     <div role="dialog" aria-label="Edit hangout">
-      {threadUrl}
       <button type="button" onClick={() => onOpenChange(false)}>
         Close edit
       </button>
@@ -25,17 +18,11 @@ vi.mock("@/app/bucket-list/_components/bucket-item-dialog", () => ({
 }));
 
 describe("EditHangoutDetails", () => {
-  it("opens the editor with the thread link and refreshes the page when it closes", async () => {
-    render(
-      <EditHangoutDetails
-        item={{ id: "b1" } as BucketItemView}
-        members={[]}
-        threadUrl="https://discord.com/channels/1/2"
-      />
-    );
+  it("opens the editor and refreshes the page when it closes", async () => {
+    render(<EditHangoutDetails item={{ id: "b1" } as BucketItemView} members={[]} />);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Edit" }));
-    expect(screen.getByRole("dialog")).toHaveTextContent("https://discord.com/channels/1/2");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Close edit" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

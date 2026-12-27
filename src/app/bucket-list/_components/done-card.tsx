@@ -5,8 +5,9 @@ import Link from "next/link";
 import { MapPin } from "lucide-react";
 import { ProjectCover } from "@/app/hub/_components/project-cover";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { doneDay, type BucketItemView } from "@/lib/bucket-list-core";
+import { doneDay, unpaidLabel, type BucketItemView } from "@/lib/bucket-list-core";
 import { projectInitials } from "@/lib/hub-format";
 import { cn } from "@/lib/utils";
 
@@ -152,6 +153,9 @@ export function DoneCard({
         ) : null}
         {item.description ? (
           <p className="line-clamp-2 text-sm break-words">{item.description}</p>
+        ) : null}
+        {unpaidLabel(item.hangoutState) ? (
+          <Badge variant="outline">{unpaidLabel(item.hangoutState)}</Badge>
         ) : null}
         <AvatarStack item={item} />
       </div>

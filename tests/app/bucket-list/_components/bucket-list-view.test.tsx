@@ -6,6 +6,9 @@ import type { BucketItemView } from "@/lib/bucket-list-core";
 vi.mock("@/app/bucket-list/_components/bucket-item-card", () => ({
   BucketItemCard: ({ item }: { item: BucketItemView }) => <div>card:{item.title}</div>,
 }));
+vi.mock("@/app/hub/_components/hangout-dialog", () => ({
+  HangoutDialog: () => <button type="button">New hangout</button>,
+}));
 vi.mock("@/app/actions/hangouts", () => ({ updatePastEventAction: vi.fn() }));
 vi.mock("@/app/bucket-list/_components/bucket-item-dialog", () => ({
   BucketItemDialog: () => <button type="button">Add an item</button>,
@@ -111,5 +114,59 @@ describe("BucketListView", () => {
 
     expect(screen.getByRole("heading", { name: "The list is empty" })).toBeVisible();
     expect(screen.queryByText("Nothing in plan")).not.toBeInTheDocument();
+  });
+});
+
+describe("BucketListView hangout state", () => {
+  const state = {
+    phase: "COLLECTING" as const,
+    unpaid: 0,
+    toConfirm: 0,
+    deadline: "2027-01-02T23:00:00.000Z",
+    deadlinePassed: false,
+    needsAvailability: false,
+    owedCents: 0,
+  };
+
+  it("gathers what the viewer owes or has not answered, with a way to each", () => {
+    render(
+      <BucketListView
+        grouped={{
+          TODO: [],
+          IN_PLAN: [
+            {
+              ...item("Bowling", "IN_PLAN"),
+              hangoutId: "h1",
+              hangoutState: { ...state, needsAvailability: true },
+            },
+          ],
+          DONE: [
+            {
+              ...item("Market", "DONE"),
+              hangoutId: "h2",
+              hangoutState: { ...state, phase: "SETTLING_UP", unpaid: 2, owedCents: 1850 },
+            },
+          ],
+        }}
+        viewer={viewer}
+      />
+    );
+
+    const strip = screen.getByRole("region", { name: /Needs you/ });
+    expect(within(strip).getByText("Availability due Jan 2, 6:00 PM")).toBeVisible();
+    expect(
+      within(strip).getByRole("link", { name: "Add my availability: Bowling" })
+    ).toHaveAttribute("href", "/hub/hangouts/h1");
+    expect(within(strip).getByText(/You owe \$18\.50/)).toBeVisible();
+    expect(screen.getByRole("heading", { level: 3, name: "Settling up" })).toBeVisible();
+  });
+
+  it("has no strip when nothing is waiting, and offers planning to admins only", () => {
+    const grouped = { TODO: [item("Camping", "TODO")], IN_PLAN: [], DONE: [] };
+    const { rerender } = render(<BucketListView grouped={grouped} viewer={viewer} />);
+    expect(screen.queryByRole("region", { name: /Needs you/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New hangout" })).not.toBeInTheDocument();
+    rerender(<BucketListView grouped={grouped} viewer={{ id: "a", role: "ADMIN" }} />);
+    expect(screen.getByRole("button", { name: "New hangout" })).toBeVisible();
   });
 });

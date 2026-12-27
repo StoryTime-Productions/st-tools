@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const HANGOUT_ID = "22222222-2222-4222-8222-222222222222";
 const ITEM_ID = "66666666-6666-4666-8666-666666666666";
-const THREAD = "https://discord.com/channels/123/456";
 const admin = { id: "33333333-3333-4333-8333-333333333333", role: "ADMIN" };
 const member = { id: "44444444-4444-4444-8444-444444444444", role: "MEMBER" };
 
@@ -147,7 +146,6 @@ describe("hangout actions", () => {
       mod.createHangoutAction({
         title: "  Beach day ",
         description: "",
-        discordThreadUrl: THREAD,
         bucketItemId: ITEM_ID,
       })
     ).resolves.toEqual({ success: true, hangoutId: HANGOUT_ID });
@@ -159,7 +157,6 @@ describe("hangout actions", () => {
       data: {
         title: "Beach day",
         description: null,
-        discordThreadUrl: THREAD,
         bucketItemId: ITEM_ID,
       },
       select: { id: true },
@@ -171,7 +168,7 @@ describe("hangout actions", () => {
 
   it("only makes a hangout from a To do item that still exists", async () => {
     const mod = await loadModule();
-    const values = { title: "Beach", description: null, discordThreadUrl: null };
+    const values = { title: "Beach", description: null };
 
     await expect(mod.createHangoutAction({ ...values, bucketItemId: "nope" })).resolves.toEqual({
       error: "Pick a bucket-list item",
@@ -201,18 +198,9 @@ describe("hangout actions", () => {
       mod.createHangoutAction({
         title: " ",
         description: null,
-        discordThreadUrl: null,
         bucketItemId: ITEM_ID,
       })
     ).resolves.toEqual({ error: "Title is required" });
-    await expect(
-      mod.createHangoutAction({
-        title: "Beach",
-        description: null,
-        discordThreadUrl: "https://example.com/x",
-        bucketItemId: ITEM_ID,
-      })
-    ).resolves.toEqual({ error: "Thread link must be a discord.com/channels/... link" });
 
     mod.getCurrentUser.mockResolvedValue(member);
     const forbidden = { error: "Forbidden: Admin access required" };
@@ -220,7 +208,6 @@ describe("hangout actions", () => {
       mod.createHangoutAction({
         title: "Beach",
         description: null,
-        discordThreadUrl: null,
         bucketItemId: ITEM_ID,
       })
     ).resolves.toEqual(forbidden);
@@ -229,7 +216,6 @@ describe("hangout actions", () => {
         hangoutId: HANGOUT_ID,
         title: "Beach",
         description: null,
-        discordThreadUrl: null,
       })
     ).resolves.toEqual(forbidden);
     await expect(mod.cancelHangoutAction(HANGOUT_ID)).resolves.toEqual(forbidden);
@@ -247,7 +233,6 @@ describe("hangout actions", () => {
         hangoutId: HANGOUT_ID,
         title: "Beach day",
         description: " Bring sunscreen ",
-        discordThreadUrl: "https://ptb.discord.com/channels/1/2/3",
       })
     ).resolves.toEqual({ success: true });
     expect(mod.prisma.hangout.updateMany).toHaveBeenCalledWith({
@@ -255,7 +240,6 @@ describe("hangout actions", () => {
       data: {
         title: "Beach day",
         description: "Bring sunscreen",
-        discordThreadUrl: "https://ptb.discord.com/channels/1/2/3",
       },
     });
 
@@ -282,7 +266,6 @@ describe("hangout actions", () => {
         hangoutId: HANGOUT_ID,
         title: "Beach",
         description: null,
-        discordThreadUrl: null,
       })
     ).resolves.toEqual(missing);
     await expect(
@@ -290,7 +273,6 @@ describe("hangout actions", () => {
         hangoutId: "bad",
         title: "Beach",
         description: null,
-        discordThreadUrl: null,
       })
     ).resolves.toHaveProperty("error");
   });

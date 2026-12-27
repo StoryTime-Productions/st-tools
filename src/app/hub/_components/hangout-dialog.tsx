@@ -33,7 +33,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { HangoutDetail } from "@/lib/hangouts";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 
-type EditableHangout = Pick<HangoutDetail, "id" | "title" | "description" | "discordThreadUrl">;
+type EditableHangout = Pick<HangoutDetail, "id" | "title" | "description">;
 
 /** A To do item a hangout can be made from. */
 export interface PlannableItem {
@@ -50,6 +50,7 @@ interface HangoutDialogProps {
   items?: PlannableItem[];
   /** Create mode: start with this item picked (the dialog is then opened from the item itself). */
   initialItemId?: string;
+  triggerVariant?: "default" | "outline";
   /** Controlled open state, for a dialog opened from a menu; the trigger button is then hidden. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -59,6 +60,7 @@ export function HangoutDialog({
   hangout,
   items = [],
   initialItemId,
+  triggerVariant = "default",
   open: controlledOpen,
   onOpenChange,
 }: HangoutDialogProps) {
@@ -74,14 +76,12 @@ export function HangoutDialog({
   const [itemId, setItemId] = useState(initialItem?.id ?? "");
   const [title, setTitle] = useState(hangout?.title ?? initialItem?.title ?? "");
   const [description, setDescription] = useState(hangout?.description ?? initialItem?.notes ?? "");
-  const [threadUrl, setThreadUrl] = useState(hangout?.discordThreadUrl ?? "");
   const [isPending, startTransition] = useTransition();
 
   function reset() {
     setItemId(initialItem?.id ?? "");
     setTitle(hangout?.title ?? initialItem?.title ?? "");
     setDescription(hangout?.description ?? initialItem?.notes ?? "");
-    setThreadUrl(hangout?.discordThreadUrl ?? "");
   }
 
   /** Picking an item starts the title and description from it, unless they were already typed over. */
@@ -101,7 +101,6 @@ export function HangoutDialog({
     const values = {
       title,
       description: description.trim() || null,
-      discordThreadUrl: threadUrl.trim() || null,
     };
 
     startTransition(async () => {
@@ -139,7 +138,7 @@ export function HangoutDialog({
               Edit hangout
             </Button>
           ) : (
-            <Button className="gap-2 max-sm:h-11 max-sm:w-full">
+            <Button variant={triggerVariant} className="gap-2 max-sm:h-11 max-sm:w-full">
               <Plus className="size-4" />
               New hangout
             </Button>
@@ -205,17 +204,6 @@ export function HangoutDialog({
               onChange={(event) => setDescription(event.target.value)}
               placeholder="What's the plan?"
               rows={3}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="hangout-thread">Discord thread link</Label>
-            <Input
-              id="hangout-thread"
-              type="url"
-              value={threadUrl}
-              onChange={(event) => setThreadUrl(event.target.value)}
-              placeholder="https://discord.com/channels/..."
             />
           </div>
 

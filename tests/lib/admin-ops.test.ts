@@ -434,13 +434,11 @@ describe("admin operations", () => {
       bucketItemId: CID,
       title: "Bowling",
       description: null,
-      discordThreadUrl: null,
     });
     expect(mod.actions.updateHangoutAction).toHaveBeenCalledWith({
       hangoutId: HID,
       title: "Bowling 2",
       description: "x",
-      discordThreadUrl: null,
     });
   });
 });

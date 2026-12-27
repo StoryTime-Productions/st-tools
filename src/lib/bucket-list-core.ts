@@ -42,6 +42,20 @@ export interface BucketStop {
   durationMinutes: number;
 }
 
+/** Where an item's hangout stands, and what the person looking still has to do about it. */
+export interface HangoutState {
+  phase: "COLLECTING" | "SCHEDULED" | "SETTLING_UP" | "DONE";
+  unpaid: number;
+  toConfirm: number;
+  /** ISO instant answers are due by; null without one. */
+  deadline: string | null;
+  deadlinePassed: boolean;
+  /** Still collecting, not past the deadline, and the viewer has not answered. */
+  needsAvailability: boolean;
+  /** What the viewer still has to pay. */
+  owedCents: number;
+}
+
 export interface BucketItemView {
   id: string;
   title: string;
@@ -83,6 +97,8 @@ export interface BucketItemView {
   eventStart: string | null;
   /** How long its main (first non-commute) stop lasts, in minutes; null without one. */
   eventMinutes: number | null;
+  /** Null without a hangout. */
+  hangoutState?: HangoutState | null;
 }
 
 const NOTE_META_LINE = /^\s*(where|with):/i;
@@ -232,7 +248,10 @@ export function groupByStatus(items: BucketItemView[]): Record<BucketStatus, Buc
   const byCreated = (a: BucketItemView, b: BucketItemView) =>
     b.createdAt.getTime() - a.createdAt.getTime();
   grouped.TODO.sort(byCreated);
-  grouped.IN_PLAN.sort(byCreated);
+  // soonest date first, then the ones still collecting by their deadline
+  const planKey = (item: BucketItemView) =>
+    item.hangoutSlot ? `0${item.hangoutSlot}` : `1${item.hangoutState?.deadline ?? "~"}`;
+  grouped.IN_PLAN.sort((a, b) => planKey(a).localeCompare(planKey(b)) || byCreated(a, b));
   grouped.DONE.sort(
     (a, b) => (b.doneAt ?? b.createdAt).getTime() - (a.doneAt ?? a.createdAt).getTime()
   );
@@ -256,4 +275,18 @@ export function groupBySeason(items: BucketItemView[], { keepOrder = false } = {
   }
   const found = [...groups.values()];
   return keepOrder ? found : found.sort((a, b) => b.rank - a.rank);
+}
+
+/** "1 unpaid · 1 to confirm" while money is out; null once settled. */
+export function unpaidLabel(state: HangoutState | null | undefined) {
+  if (state?.phase !== "SETTLING_UP") return null;
+  if (state.toConfirm === 0) return `${state.unpaid} unpaid`;
+  return `${state.unpaid - state.toConfirm} unpaid · ${state.toConfirm} to confirm`;
+}
+
+/** The items waiting on the viewer: an answer or a payment. */
+export function itemsNeedingYou(grouped: Record<BucketStatus, BucketItemView[]>) {
+  return BUCKET_STATUSES.flatMap((status) => grouped[status]).filter(
+    (item) => item.hangoutState?.needsAvailability || (item.hangoutState?.owedCents ?? 0) > 0
+  );
 }
