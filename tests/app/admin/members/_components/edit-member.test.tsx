@@ -7,7 +7,20 @@ const mocks = vi.hoisted(() => ({
   updateMemberAction: vi.fn(),
   refresh: vi.fn(),
   success: vi.fn(),
+  suggest: vi.fn(),
 }));
+
+vi.mock("@/app/actions/profile", () => ({ suggestAddressesAction: mocks.suggest }));
+// jsdom has neither, and the suggestion list uses both
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+);
+Element.prototype.scrollIntoView = vi.fn();
 
 vi.mock("@/app/actions/admin", () => ({ updateMemberAction: mocks.updateMemberAction }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
@@ -49,9 +62,39 @@ describe("EditMember", () => {
     await userEvent.type(screen.getByLabelText("Name"), "Sam");
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("17 to 20 digits");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("17 to 20 digits");
+    expect(screen.getByLabelText("Discord ID (optional)")).toHaveAttribute(
+      "aria-describedby",
+      expect.stringContaining(alert.id)
+    );
+    expect(screen.getByLabelText("Discord ID (optional)")).toHaveFocus();
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
+  it("sends the picked suggestion's position; Escape closes only the list", async () => {
+    mocks.suggest.mockResolvedValue([{ address: "1 Main St, Montreal", lat: 45.5, lon: -73.6 }]);
+    mocks.updateMemberAction.mockResolvedValue({ success: true });
+    render(<EditMember member={member} />);
+    await userEvent.click(screen.getByRole("button", { name: "Edit Sam Member" }));
+    const input = screen.getByLabelText("Home address (optional)");
+    await userEvent.type(input, "1 Main");
+    await screen.findByRole("option", { name: "1 Main St, Montreal" });
+    await waitFor(() => expect(input).toHaveAttribute("aria-expanded", "true"));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    await userEvent.type(input, " St");
+    await userEvent.click(await screen.findByRole("option", { name: "1 Main St, Montreal" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocks.updateMemberAction).toHaveBeenCalled());
+    expect(mocks.updateMemberAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        homeAddress: "1 Main St, Montreal",
+        position: { lat: 45.5, lon: -73.6 },
+      })
+    );
   });
 });

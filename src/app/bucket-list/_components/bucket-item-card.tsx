@@ -11,7 +11,6 @@ import {
   MapPin,
   MoreHorizontal,
   Pencil,
-  Sun,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -35,7 +34,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   canManageItem,
-  seasonLabel,
   slotDateLabel,
   statusLabel,
   type BucketItemView,
@@ -73,7 +71,6 @@ export function BucketItemCard({
   // only an admin turns a To do item into a hangout; nobody moves an item between columns by hand
   const canPlan = viewer.role === "ADMIN" && item.status === "TODO";
   const StatusIcon = STATUS_ICON[item.status];
-  const season = seasonLabel(item.season, item.seasonYear);
 
   function handlePlanOpenChange(open: boolean) {
     setPlanning(open);
@@ -195,7 +192,7 @@ export function BucketItemCard({
       </div>
 
       <div className="min-w-0 flex-1 space-y-2 py-1.5">
-        <h3 className="font-medium break-words">
+        <h4 className="font-medium break-words">
           <Link
             href={`/bucket-list?item=${item.id}`}
             scroll={false}
@@ -204,7 +201,7 @@ export function BucketItemCard({
           >
             {item.title}
           </Link>
-        </h3>
+        </h4>
         {(item.description ?? item.notes) ? (
           <p className="text-sm leading-6 break-words whitespace-pre-line">
             {item.description ?? item.notes}
@@ -227,15 +224,8 @@ export function BucketItemCard({
             {item.hangoutTitle && item.hangoutTitle !== item.title ? ` · ${item.hangoutTitle}` : ""}
           </Link>
         ) : null}
-        {season || item.tags.length > 0 ? (
+        {item.tags.length > 0 ? (
           <div className="flex flex-wrap items-center gap-1.5">
-            {season ? (
-              <Badge variant="outline">
-                <Sun aria-hidden="true" />
-                <span className="sr-only">Season: </span>
-                {season}
-              </Badge>
-            ) : null}
             {item.tags.map((tag) => (
               <Badge key={tag} variant="outline">
                 {tag}

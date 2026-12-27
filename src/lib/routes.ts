@@ -191,6 +191,7 @@ export async function recomputeRoutes(hangoutId: string, { past = false } = {}) 
           driver: { select: { homeLat: true, homeLon: true } },
           passengers: {
             select: {
+              guest: { select: { id: true, name: true } },
               userId: true,
               direction: true,
               pointKind: true,
@@ -222,7 +223,17 @@ export async function recomputeRoutes(hangoutId: string, { past = false } = {}) 
         ])
       : [];
 
-  for (const car of hangout.cars) {
+  // a guest passenger is routed like a member one; they just have no home of their own
+  const cars = hangout.cars.map((car) => ({
+    ...car,
+    passengers: car.passengers.map(({ guest, userId, user, ...passenger }) => ({
+      ...passenger,
+      userId: userId ?? guest!.id,
+      user: user ?? { name: guest!.name, email: "", homeLat: null, homeLon: null },
+    })),
+  }));
+
+  for (const car of cars) {
     // nobody to pick up on a past hangout still means the driver drove there and back
     const routed = shifted(await routeCar(car, first, last, asked, past), -shift);
     const schedule: CarSchedule =
@@ -298,7 +309,7 @@ type RoutableCar = {
   schedule?: unknown;
   startLat: number | null;
   startLon: number | null;
-  driver: { homeLat: number | null; homeLon: number | null };
+  driver: { homeLat: number | null; homeLon: number | null } | null;
   passengers: {
     userId: string;
     direction: RideDirection;
@@ -371,7 +382,8 @@ async function routeCar(
 ): Promise<CarSchedule> {
   if (!first || !last) return { error: "No stop has an address on the map" };
   const origin =
-    located(car.startLat, car.startLon) ?? located(car.driver.homeLat, car.driver.homeLon);
+    located(car.startLat, car.startLon) ??
+    located(car.driver?.homeLat ?? null, car.driver?.homeLon ?? null);
   if (!origin) return { error: "The car has no start or home address on the map" };
 
   const pickups = waypointsFor(car.passengers.filter((p) => p.direction === RideDirection.PICKUP));

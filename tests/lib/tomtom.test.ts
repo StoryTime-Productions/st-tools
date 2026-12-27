@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { geocodeAddress, locateAddress, routeLegs, routeVia } from "@/lib/tomtom";
+import { geocodeAddress, locateAddress, routeLegs, routeVia, suggestAddresses } from "@/lib/tomtom";
 
 const pt = (latitude: number, longitude: number) => ({ latitude, longitude });
 
@@ -263,5 +263,56 @@ describe("geocodeAddress", () => {
     await expect(routeVia(A, [], D, { departAt: new Date(0) })).resolves.toEqual({
       error: "Routing isn't set up",
     });
+  });
+});
+
+describe("suggestAddresses", () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubEnv("TOMTOM_API_KEY", "tt-key");
+    fetchMock.mockReset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  const match = (freeformAddress: string, lat: number) => ({
+    address: { freeformAddress },
+    position: { lat, lon: -79.4 },
+  });
+
+  it("lists typeahead matches, favouring Toronto, without repeats", async () => {
+    fetchMock.mockResolvedValue(
+      reply(200, {
+        results: [
+          match("12 Elm Street, Toronto ON", 43.6),
+          match("12 Elm Street, Toronto ON", 43.6),
+          match("12 Elm Avenue, Ottawa ON", 45.4),
+        ],
+      })
+    );
+
+    await expect(suggestAddresses("12 elm")).resolves.toEqual([
+      { address: "12 Elm Street, Toronto ON", lat: 43.6, lon: -79.4 },
+      { address: "12 Elm Avenue, Ottawa ON", lat: 45.4, lon: -79.4 },
+    ]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.tomtom.com/search/2/search/12%20elm.json?typeahead=true&limit=5&countrySet=CA&lat=43.65&lon=-79.38&key=tt-key",
+      { cache: "no-store" }
+    );
+  });
+
+  it("returns nothing when TomTom can't be used", async () => {
+    fetchMock.mockResolvedValueOnce(reply(429, {}));
+    await expect(suggestAddresses("12 elm")).resolves.toEqual([]);
+    fetchMock.mockRejectedValueOnce(new Error("offline"));
+    await expect(suggestAddresses("12 elm")).resolves.toEqual([]);
+    vi.stubEnv("TOMTOM_API_KEY", "");
+    await expect(suggestAddresses("12 elm")).resolves.toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

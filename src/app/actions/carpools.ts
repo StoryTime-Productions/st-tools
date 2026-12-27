@@ -65,7 +65,10 @@ async function ownedCar(carId: string) {
   if (!car) return { error: CAR_GONE } as const;
   if (car.driverId !== user.id && user.role !== Role.ADMIN) return { error: NOT_YOURS } as const;
   if (await hangoutEnded(car.hangoutId)) return { error: ENDED } as const;
-  return { car, userId: user.id };
+  // guests only drive on a hangout written after the fact, which is over
+  const { driver } = car;
+  if (!driver) return { error: NOT_YOURS } as const;
+  return { car: { ...car, driver }, userId: user.id };
 }
 
 const startAddressSchema = z
@@ -257,7 +260,7 @@ export async function assignPassengerAction(
   });
   if (existing && existing.carId !== car.id)
     return {
-      error: `${name} is already on ${personName(existing.car.driver)}'s car for the ${list}`,
+      error: `${name} is already on ${existing.car.driver ? `${personName(existing.car.driver)}'s` : "another"} car for the ${list}`,
     };
 
   const onList = car.passengers.filter((p) => !(p.userId === userId && p.direction === direction));
@@ -275,7 +278,8 @@ export async function assignPassengerAction(
       return { error: `${name} has no home address yet` };
   } else if (chosen.kind === PassengerPointKind.RIDER_HOME) {
     const via = onList.find((p) => p.userId === chosen.viaUserId && p.direction === direction);
-    if (!via || via.userId === userId) return { error: `Pick someone else on this ${list} list` };
+    if (!via?.user || via.userId === userId)
+      return { error: `Pick someone else on this ${list} list` };
     if (via.user.homeLat === null || via.user.homeLon === null)
       return { error: "That rider has no home address yet" };
     // Entries stay one level deep so removing a rider never leaves a stale chain behind (Q2).

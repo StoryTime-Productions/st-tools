@@ -4,29 +4,48 @@ export interface GeocodedAddress {
   lon: number;
 }
 
-/** Best TomTom fuzzy-search match in Canada (addresses and named places), "no-match", or null when TomTom can't be used (no key, 403/429, outage). */
-export async function geocodeAddress(query: string): Promise<GeocodedAddress | "no-match" | null> {
+interface SearchResult {
+  poi?: { name: string };
+  address: { freeformAddress: string };
+  position: { lat: number; lon: number };
+}
+
+// suggestions lean towards where the group lives; an explicit city in the text still wins
+const BIAS = "lat=43.65&lon=-79.38";
+
+function toAddress({ poi, address, position }: SearchResult): GeocodedAddress {
+  const text = address.freeformAddress;
+  return { address: poi ? `${poi.name}, ${text}` : text, ...position };
+}
+
+/** TomTom fuzzy search in Canada (addresses and named places), or null when TomTom can't be used. */
+async function search(query: string, params: string): Promise<SearchResult[] | null> {
   const key = process.env.TOMTOM_API_KEY;
   if (!key) return null;
 
-  const url = `https://api.tomtom.com/search/2/search/${encodeURIComponent(query)}.json?limit=1&countrySet=CA&key=${key}`;
+  const url = `https://api.tomtom.com/search/2/search/${encodeURIComponent(query)}.json?${params}&key=${key}`;
   try {
     const response = await fetch(url, { cache: "no-store" });
     if (!response.ok) return null;
-    const { results } = (await response.json()) as {
-      results?: {
-        poi?: { name: string };
-        address: { freeformAddress: string };
-        position: { lat: number; lon: number };
-      }[];
-    };
-    const best = results?.[0];
-    if (!best) return "no-match";
-    const address = best.address.freeformAddress;
-    return { address: best.poi ? `${best.poi.name}, ${address}` : address, ...best.position };
+    const { results } = (await response.json()) as { results?: SearchResult[] };
+    return results ?? [];
   } catch {
     return null;
   }
+}
+
+/** Matches for a half-typed address; empty when there are none or TomTom can't be used. */
+export async function suggestAddresses(query: string): Promise<GeocodedAddress[]> {
+  const results = await search(query, `typeahead=true&limit=5&countrySet=CA&${BIAS}`);
+  const matches = (results ?? []).map(toAddress);
+  return [...new Map(matches.map((match) => [match.address, match])).values()];
+}
+
+/** Best TomTom fuzzy-search match in Canada (addresses and named places), "no-match", or null when TomTom can't be used (no key, 403/429, outage). */
+export async function geocodeAddress(query: string): Promise<GeocodedAddress | "no-match" | null> {
+  const results = await search(query, "limit=1&countrySet=CA");
+  if (!results) return null;
+  return results[0] ? toAddress(results[0]) : "no-match";
 }
 
 /**

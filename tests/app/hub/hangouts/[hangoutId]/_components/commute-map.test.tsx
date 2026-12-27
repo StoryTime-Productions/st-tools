@@ -19,6 +19,16 @@ const leaflet = vi.hoisted(() => {
       openTooltip: vi.fn(() => self),
       closeTooltip: vi.fn(() => self),
       setStyle: vi.fn(() => self),
+      setLatLngs: vi.fn(() => self),
+      setLatLng: vi.fn(() => self),
+      remove: vi.fn(),
+      // as in Leaflet: there is no element to move before the map has a view
+      bringToBack: vi.fn(() => {
+        if (!view.set) {
+          throw new TypeError("el is undefined");
+        }
+        return self;
+      }),
     };
     return self;
   };
@@ -30,6 +40,11 @@ const leaflet = vi.hoisted(() => {
       view.set = true;
     }),
     remove: vi.fn(),
+    on: vi.fn(),
+    createPane: vi.fn(() => ({ style: {} as Record<string, string> })),
+    getZoom: vi.fn(() => 6),
+    latLngToLayerPoint: vi.fn(([lat, lng]: [number, number]) => ({ x: lng, y: lat })),
+    layerPointToLatLng: vi.fn(([x, y]: [number, number]) => ({ lat: y, lng: x })),
   };
   return {
     map: vi.fn(() => map),
@@ -49,6 +64,7 @@ const leaflet = vi.hoisted(() => {
         ) => ReturnType<typeof layer>
       >(layer),
     divIcon: vi.fn((options: unknown) => options),
+    LineUtil: { simplify: vi.fn((points: unknown[]) => points) },
     instance: map,
     view,
   };
@@ -141,19 +157,42 @@ describe("CommuteMap", () => {
     render(<CommuteMap data={DATA} hasKey />);
     await waitFor(() => expect(leaflet.instance.fitBounds).toHaveBeenCalled());
     expect(leaflet.tileLayer.mock.calls[0][0]).toBe("/api/map-tiles/{z}/{x}/{y}");
-    // A marker, a home pin, and four direction arrows on the routed car only.
-    expect(leaflet.marker).toHaveBeenCalledTimes(6);
+    // A marker, a home pin, a start ring per car, and chevrons on the routed car only.
+    expect(leaflet.marker).toHaveBeenCalledTimes(19);
     // Arrows are decoration: Leaflet gives keyboard markers role=button, which axe flags unnamed.
     const arrows = leaflet.marker.mock.calls.filter(
       ([, options]) => options?.interactive === false
     );
-    expect(arrows).toHaveLength(4);
+    expect(arrows).toHaveLength(15);
     expect(arrows.every(([, options]) => options?.keyboard === false)).toBe(true);
     expect(leaflet.polyline.mock.calls.map(([, options]) => options?.dashArray)).toEqual([
       undefined,
       "8 8",
     ]);
     expect(leaflet.instance.fitBounds.mock.calls[0][0]).toContainEqual([4, 4]);
+  });
+
+  it("leaves the start ring off a car that sets off from a numbered stop", async () => {
+    const atStop = {
+      ...DATA,
+      cars: [
+        {
+          ...DATA.cars[0],
+          lines: [
+            [
+              [5, 5],
+              [1, 1],
+            ],
+          ],
+        },
+      ],
+    } as MapData;
+    render(<CommuteMap data={atStop} hasKey />);
+    await waitFor(() => expect(leaflet.instance.fitBounds).toHaveBeenCalled());
+    const html = leaflet.divIcon.mock.calls.map(([o]) => String((o as { html: string }).html));
+    expect(html.some((h) => h.includes("size-4"))).toBe(false);
+    expect(leaflet.instance.createPane).toHaveBeenCalledWith("arrows");
+    expect(screen.queryByText(/A ring marks/)).toBeNull();
   });
 
   it("makes each car line a keyboard tab stop that opens its tooltip on focus", async () => {
@@ -404,7 +443,7 @@ describe("CommuteMap", () => {
         },
       ]);
       const arrows = leaflet.marker.mock.calls.filter(([, o]) => o?.interactive === false);
-      expect(arrows).toHaveLength(4);
+      expect(arrows).toHaveLength(13);
       const bounds = leaflet.instance.fitBounds.mock.calls[0][0];
       expect(bounds).toContainEqual([8.5, 8.5]);
       expect(bounds).toContainEqual([5, 5]);
@@ -479,5 +518,76 @@ describe("CommuteMap", () => {
     expect(screen.queryByText(/not on map/i)).toBeNull();
     unmount();
     expect(leaflet.instance.remove).toHaveBeenCalled();
+  });
+
+  it("draws everyone's lines, or only the one picked", async () => {
+    const data: MapData = {
+      ...DATA,
+      cars: [DATA.cars[0], { ...DATA.cars[1], trips: ["there"] }],
+    };
+    render(<CommuteMap data={data} hasKey riders={{ there: <p>there</p>, home: <p>home</p> }} />);
+    await waitFor(() => expect(leaflet.polyline).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("button", { name: "Everyone" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    // chevrons thin enough to sit inside the line; the second car in its own lane, again after a zoom
+    const arrowSizes = leaflet.marker.mock.calls
+      .filter(([, options]) => options?.interactive === false)
+      .map(([, options]) => (options as { icon: { iconSize: number[] } }).icon.iconSize[0]);
+    expect(arrowSizes.length).toBeGreaterThan(0);
+    expect(new Set(arrowSizes)).toEqual(new Set([8]));
+    const [first, second] = leaflet.polyline.mock.results.map((result) => result.value);
+    // the first car keeps the road, the second sits beside it
+    expect(first.setLatLngs).not.toHaveBeenCalled();
+    expect(second.setLatLngs).not.toHaveBeenLastCalledWith([
+      [2, 2],
+      [5, 5],
+    ]);
+    const [event, layOut] = leaflet.instance.on.mock.calls.at(-1)!;
+    expect(event).toBe("zoomend");
+    second.setLatLngs.mockClear();
+    layOut();
+    expect(second.setLatLngs).toHaveBeenCalledTimes(1);
+
+    leaflet.polyline.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Cara's car" }));
+    await waitFor(() => expect(leaflet.polyline).toHaveBeenCalled());
+    expect(leaflet.polyline).toHaveBeenCalledTimes(1);
+    expect(leaflet.polyline.mock.calls[0][1]).toMatchObject({ color: "#dc2626" });
+
+    leaflet.polyline.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Everyone" }));
+    await waitFor(() => expect(leaflet.polyline).toHaveBeenCalledTimes(2));
+
+    // nobody has a line going home here, so there is nothing to pick between
+    fireEvent.click(screen.getByRole("button", { name: "Getting home" }));
+    expect(screen.queryByRole("button", { name: "Everyone" })).not.toBeInTheDocument();
+    expect(screen.getByText("home")).toBeInTheDocument();
+  });
+
+  it("keeps Everyone uncluttered and draws riders from one spot as one", async () => {
+    const rider = (userId: string, color: string) => ({
+      userId,
+      name: userId,
+      trip: "there" as const,
+      position: [3, 3] as [number, number],
+      color,
+      legs: [],
+    });
+    const data: MapData = {
+      ...DATA,
+      cars: [DATA.cars[0]],
+      transit: [rider("Ori", "#be185d"), rider("Ana", "#a16207")],
+    };
+    render(<CommuteMap data={data} hasKey riders={{ there: null, home: null }} />);
+    // the car, and one line for both riders
+    await waitFor(() => expect(leaflet.polyline).toHaveBeenCalledTimes(2));
+    expect(leaflet.polyline.mock.calls[1][1]).toMatchObject({ color: "#475569" });
+
+    leaflet.polyline.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Ana" }));
+    await waitFor(() => expect(leaflet.polyline).toHaveBeenCalledTimes(1));
+    expect(leaflet.polyline.mock.calls[0][1]).toMatchObject({ color: "#a16207" });
   });
 });

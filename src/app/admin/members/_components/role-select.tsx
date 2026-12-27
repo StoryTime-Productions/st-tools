@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { Role } from "@prisma/client";
 import { toast } from "sonner";
 import {
@@ -26,7 +26,16 @@ export function RoleSelect({ userId, label, currentRole, currentUserId }: RoleSe
   const [isPending, startTransition] = useTransition();
   const [role, setRole] = useState<Role>(currentRole);
   const [confirm, confirmDialog] = useConfirm();
-  const isSelf = userId === currentUserId;
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  if (userId === currentUserId) {
+    return (
+      <div className="w-32 whitespace-normal">
+        <p className="text-sm">{currentRole === Role.ADMIN ? "Admin" : "Member"}</p>
+        <p className="text-muted-foreground text-xs">You can&apos;t change your own role</p>
+      </div>
+    );
+  }
 
   async function handleChange(value: string) {
     const nextRole = value as Role;
@@ -34,37 +43,40 @@ export function RoleSelect({ userId, label, currentRole, currentUserId }: RoleSe
       return;
     }
 
-    // making someone an admin is the one high-impact change, so it asks first
-    if (nextRole === Role.ADMIN) {
-      const confirmed = await confirm(
-        `Admins can change other members' roles and access. Make ${label} an admin?`,
-        { title: "Make this member an admin?", confirmLabel: "Make admin" }
-      );
-      if (!confirmed) {
-        return;
+    const promoting = nextRole === Role.ADMIN;
+    const confirmed = await confirm(
+      promoting
+        ? "Admins can change other members' roles and access."
+        : "They will no longer be able to manage members or roles.",
+      {
+        title: promoting ? `Make ${label} an admin?` : `Remove ${label}'s admin access?`,
+        confirmLabel: promoting ? "Make admin" : "Remove admin",
+        destructive: !promoting,
+        // focus was on an option of a list that has already closed
+        returnFocusTo: () => trigger.current,
       }
+    );
+    if (!confirmed) {
+      return;
     }
 
     startTransition(async () => {
-      const result = await updateUserRoleAction(userId, nextRole);
+      const result = await updateUserRoleAction(userId, nextRole).catch(() => ({
+        error: "Couldn't change the role. Try again.",
+      }));
       if ("error" in result) {
         toast.error(result.error);
       } else {
         setRole(nextRole);
-        toast.success(`${label} is now ${nextRole === Role.ADMIN ? "an admin" : "a member"}`);
+        toast.success(`${label} is now ${promoting ? "an admin" : "a member"}`);
       }
     });
   }
 
   return (
     <>
-      <Select value={role} onValueChange={handleChange} disabled={isPending || isSelf}>
-        <SelectTrigger
-          className="w-32"
-          aria-label={
-            isSelf ? `Role for ${label} (you can't change your own role)` : `Role for ${label}`
-          }
-        >
+      <Select value={role} onValueChange={handleChange} disabled={isPending}>
+        <SelectTrigger ref={trigger} className="w-28 max-sm:h-11" aria-label={`Role for ${label}`}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

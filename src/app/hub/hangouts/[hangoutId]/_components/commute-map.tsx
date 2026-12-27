@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTheme } from "next-themes";
 import "leaflet/dist/leaflet.css";
-import { arrowsAlong, type buildCommuteMap } from "@/lib/commute-map";
+import { arrowsAlong, offsetPath, type buildCommuteMap } from "@/lib/commute-map";
 import { Button } from "@/components/ui/button";
 
 type MapData = ReturnType<typeof buildCommuteMap>;
@@ -16,19 +16,28 @@ const PHASES: { id: Phase; label: string }[] = [
   { id: "home", label: "Getting home" },
 ];
 
-/** About 1 km: the least room an arrow needs on a transit leg. */
-const TRANSIT_ARROW_GAP = 0.01;
+/** How far apart, in pixels, lines sharing a road are drawn. */
+const LANE = 5;
+
+/** Direction chevrons sit inside the line: their size and spacing, in pixels at any zoom. */
+const ARROW_SIZE = 8;
+const ARROW_EVERY = 24;
 
 const arrow = (position: [number, number], bearing: number, L: typeof import("leaflet")) =>
   L.marker(position, {
     interactive: false,
     keyboard: false,
+    pane: "arrows",
     icon: L.divIcon({
       className: "",
-      html: `<svg width="20" height="20" viewBox="0 0 20 20" style="transform:rotate(${bearing}deg)"><polygon points="10,1 18,18 10,13 2,18" fill="#111" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>`,
-      iconSize: [20, 20],
+      html: `<svg width="${ARROW_SIZE}" height="${ARROW_SIZE}" viewBox="0 0 8 8" style="display:block;transform:rotate(${bearing}deg)"><path d="M1.5 5.5 4 2.5 6.5 5.5" fill="none" stroke="#fff" stroke-opacity="0.75" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+      iconSize: [ARROW_SIZE, ARROW_SIZE],
     }),
   });
+
+/** Within about 100 m of a numbered stop, which already marks the spot. */
+const atStop = (markers: MapData["markers"], [lat, lng]: [number, number]) =>
+  markers.some(({ position }) => Math.hypot(position[0] - lat, (position[1] - lng) * 0.7) < 0.0009);
 
 const text = (value: string) =>
   Object.assign(document.createElement("div"), { textContent: value });
@@ -56,17 +65,56 @@ const focusable = (line: import("leaflet").Polyline, label: string) => {
   return line;
 };
 
-export function CommuteMap({ data, hasKey }: { data: MapData; hasKey: boolean }) {
+export function CommuteMap({
+  data,
+  hasKey,
+  riders,
+}: {
+  data: MapData;
+  hasKey: boolean;
+  /** Who travelled which way, shown under the map for the direction picked; replaces the legend. */
+  riders?: { there: React.ReactNode; home: React.ReactNode };
+}) {
   const container = useRef<HTMLDivElement>(null);
   const dark = useTheme().resolvedTheme === "dark";
   const [phase, setPhase] = useState<Phase>("there");
+  // whose line is picked out; null draws everyone's
+  const [only, setOnly] = useState<string | null>(null);
   const active = phase === "between" && !data.between ? "there" : phase;
   const transitNow = data.transit.filter(
     (rider) => (rider.trip === "back" ? "home" : "there") === active
   );
+  const trip = active === "home" ? "back" : "there";
+  // one choice per line that can be drawn for this direction
+  const people =
+    !riders || active === "between"
+      ? []
+      : [
+          ...data.cars
+            .filter((car) => car.trips.includes(trip) || car.pins.some((pin) => pin.trip === trip))
+            .map((car) => ({ key: car.id, label: `${car.driver}'s car`, color: car.color })),
+          ...transitNow.map((rider) => ({
+            key: rider.userId,
+            label: rider.name,
+            color: rider.color,
+          })),
+        ];
+  // a finished hangout: the effect needs the fact, not the lists themselves
+  const recorded = Boolean(riders);
+  // someone picked for the other direction may have no line in this one
+  const shown = people.some((person) => person.key === only) ? only : null;
   const transitLegible = [
     ...new Map(data.transit.filter((r) => r.legs.length > 0).map((r) => [r.userId, r])).values(),
   ];
+  // the caption only mentions rings when this view draws one
+  const ringed = data.cars.some(
+    (car) =>
+      (!shown || shown === car.id) &&
+      car.lines.some(
+        (line, i) =>
+          (car.trips[i] === "back" ? "home" : "there") === active && !atStop(data.markers, line[0])
+      )
+  );
   const showTransitCredit = transitNow.some((rider) => rider.legs.some((leg) => !leg.walk));
 
   useEffect(() => {
@@ -81,6 +129,10 @@ export function CommuteMap({ data, hasKey }: { data: MapData; hasKey: boolean })
     void import("leaflet").then((L) => {
       if (cancelled || !container.current) return;
       map = L.map(container.current, { attributionControl: false });
+      // chevrons sit above the lines but under every pin
+      const arrowPane = map.createPane("arrows");
+      arrowPane.style.zIndex = "450";
+      arrowPane.style.pointerEvents = "none";
       L.tileLayer(`/api/map-tiles/{z}/{x}/{y}${dark ? "?style=night" : ""}`, {
         maxZoom: 22,
       }).addTo(map);
@@ -95,6 +147,21 @@ export function CommuteMap({ data, hasKey }: { data: MapData; hasKey: boolean })
         }).addTo(map!);
 
       const points: [number, number][] = [];
+      // with everyone's lines up, names bury the lines
+      const crowded = recorded && !shown;
+      // lines that carry arrows, or sit in a lane so that no colour hides another
+      const lines: {
+        line: import("leaflet").Polyline;
+        path: [number, number][];
+        lane: number;
+        directed: boolean;
+        arrows: import("leaflet").Marker[];
+        /** A ring where a car sets off; transit riders have their own pin there. */
+        start?: import("leaflet").Marker;
+      }[] = [];
+      let lane = 0;
+      // transit is drawn after the cars but belongs under them
+      const behind: import("leaflet").Polyline[] = [];
       for (const marker of data.markers) {
         pin(
           "flex size-[26px] items-center justify-center rounded-full border-2 border-white bg-neutral-900 text-xs font-semibold text-white shadow",
@@ -104,27 +171,43 @@ export function CommuteMap({ data, hasKey }: { data: MapData; hasKey: boolean })
         points.push(marker.position);
       }
       for (const car of data.cars) {
+        if (shown && shown !== car.id) continue;
         car.lines.forEach((line, index) => {
           const trip = car.trips[index];
           if ((trip === "back" ? "home" : "there") !== active) return;
           const label = `${car.driver}'s car: ${trip === "back" ? "Getting home" : "Getting there"}`;
-          track(
-            L.polyline(line, {
-              color: car.color,
-              weight: 5,
-              dashArray: car.dashed ? "8 8" : undefined,
-            })
-              .bindTooltip(text(label), { sticky: true })
-              .addTo(map!),
-            label
-          );
-          if (!car.dashed) {
-            for (const { position, bearing } of arrowsAlong(line)) {
-              arrow(position, bearing, L).addTo(map!);
-            }
-          }
+          const drawn = L.polyline(line, {
+            color: car.color,
+            weight: 6,
+            dashArray: car.dashed ? "8 8" : undefined,
+          })
+            .bindTooltip(text(label), { sticky: true })
+            .addTo(map!);
+          track(drawn, label);
+          // a car setting off from a stop is already marked by its number
+          const start = atStop(data.markers, line[0])
+            ? undefined
+            : L.marker(line[0], {
+                keyboard: false,
+                icon: L.divIcon({
+                  className: "",
+                  html: `<div class="size-4 rounded-full bg-white shadow" style="border:4px solid ${car.color}"></div>`,
+                  iconSize: [16, 16],
+                }),
+              })
+                .bindTooltip(text(`${car.driver}'s car starts here`), { direction: "top" })
+                .addTo(map!);
+          lines.push({
+            start,
+            line: drawn,
+            path: line,
+            lane: crowded ? lane : 0,
+            directed: !car.dashed,
+            arrows: [],
+          });
           points.push(...line);
         });
+        lane += 1;
         for (const stop of car.pins) {
           if ((stop.trip === "back" ? "home" : "there") !== active) continue;
           pin(
@@ -133,76 +216,139 @@ export function CommuteMap({ data, hasKey }: { data: MapData; hasKey: boolean })
             stop.kind === "home" ? "⌂" : "●",
             stop.position,
             car.color
-          ).bindTooltip(text(stop.name), { permanent: true, direction: "bottom" });
+          ).bindTooltip(text(stop.name), { permanent: !crowded, direction: "bottom" });
           points.push(stop.position);
         }
       }
-      for (const rider of data.transit.filter(
-        (r) => (r.trip === "back" ? "home" : "there") === active
-      )) {
+      const travelling = data.transit.filter(
+        (r) => (r.trip === "back" ? "home" : "there") === active && (!shown || shown === r.userId)
+      );
+      // riders making the very same trip would hide each other: draw them as one
+      const together = new Map<string, typeof travelling>();
+      for (const rider of travelling) {
+        const key = recorded
+          ? JSON.stringify([rider.position, rider.legs.map((leg) => leg.path)])
+          : rider.userId;
+        together.set(key, [...(together.get(key) ?? []), rider]);
+      }
+      for (const group of together.values()) {
+        const [rider] = group;
+        const names = group.map((r) => r.name).join(", ");
+        const color = group.length > 1 ? "#475569" : rider.color;
         pin(
           "flex size-[22px] items-center justify-center rounded-md border-2 border-white text-xs text-white shadow",
           "🚌",
           rider.position,
-          rider.color
-        ).bindTooltip(text(`${rider.name} (public transit)`), {
+          color
+        ).bindTooltip(text(`${names} (public transit)`), {
           direction: "top",
           offset: [0, -6],
         });
         points.push(rider.position);
+        // with no planned route, a dashed line says where they set off from, like an unrouted car
+        const venue = data.markers[0]?.position;
+        if (recorded && rider.legs.length === 0 && venue) {
+          const guide = L.polyline([rider.position, venue], {
+            color,
+            weight: 6,
+            dashArray: "8 8",
+          })
+            .bindTooltip(text(names), { sticky: true })
+            .addTo(map);
+          behind.push(guide);
+          track(guide, names);
+          points.push(venue);
+        }
         for (const leg of rider.legs) {
+          const label = leg.label.replace(rider.name, names);
           const legLine = L.polyline(leg.path, {
-            color: rider.color,
-            weight: 5,
+            color,
+            weight: 6,
             dashArray: leg.walk ? "1 10" : undefined,
             lineCap: leg.walk ? "round" : undefined,
           })
-            .bindTooltip(text(leg.label), { sticky: true })
+            .bindTooltip(text(label), { sticky: true })
             .addTo(map);
+          behind.push(legLine);
           // the dotted walk legs stay out of the tab order; the solid legs carry the line and owner
-          if (!leg.walk) track(legLine, leg.label);
+          if (!leg.walk) track(legLine, label);
           if (!leg.walk) {
-            for (const { position, bearing } of arrowsAlong(leg.path, 4, TRANSIT_ARROW_GAP)) {
-              arrow(position, bearing, L).addTo(map);
-            }
+            lines.push({
+              line: legLine,
+              path: leg.path,
+              lane: 0,
+              directed: true,
+              arrows: [],
+            });
           }
           points.push(...leg.path);
         }
       }
       if (active === "between" && data.between) {
         const { legs, dashed, guide } = data.between;
-        const lines = dashed
+        const hops = dashed
           ? [{ path: guide, label: "Between stops" }]
           : legs.map((leg) => ({
               path: leg.path,
               label: `Stop ${leg.from} to stop ${leg.to}: ${leg.minutes} min`,
             }));
-        for (const { path, label } of lines) {
-          track(
-            L.polyline(path, { color: "#111", weight: 5, dashArray: dashed ? "8 8" : undefined })
-              .bindTooltip(text(label), { sticky: true })
-              .addTo(map),
-            label
-          );
-          if (!dashed) {
-            for (const { position, bearing } of arrowsAlong(path)) {
-              arrow(position, bearing, L).addTo(map);
-            }
-          }
+        for (const { path, label } of hops) {
+          const hop = L.polyline(path, {
+            color: "#111",
+            weight: 6,
+            dashArray: dashed ? "8 8" : undefined,
+          })
+            .bindTooltip(text(label), { sticky: true })
+            .addTo(map);
+          track(hop, label);
+          lines.push({ line: hop, path, lane: 0, directed: !dashed, arrows: [] });
           points.push(...path);
         }
       }
       if (points.length > 0) map.fitBounds(points, { padding: [24, 24] });
       else map.setView([45.5019, -73.5674], 11); // Montreal
+      // a line has no element to reorder until the map has a view
+      for (const line of behind) line.bringToBack();
+      // lanes and arrow spacing are in pixels, so they are laid out again at every zoom
+      const layOut = () => {
+        // ARROW_EVERY pixels in degrees of latitude, near Montreal
+        const gap = (ARROW_EVERY * 360 * 0.7) / (256 * 2 ** map!.getZoom());
+        for (const entry of lines) {
+          let path = entry.path;
+          if (entry.lane > 0) {
+            // simplified first: segments shorter than the offset would fold into spikes
+            const flat = L.LineUtil.simplify(
+              path.map((point) => map!.latLngToLayerPoint(point)),
+              2
+            );
+            // to one side only: centred, a car's return leg would cover one going the other way
+            path = offsetPath(flat, entry.lane * LANE).map(({ x, y }): [number, number] => {
+              const { lat, lng } = map!.layerPointToLatLng([x, y]);
+              return [lat, lng];
+            });
+            entry.line.setLatLngs(path);
+            entry.start?.setLatLng(path[0]);
+          }
+          for (const old of entry.arrows) old.remove();
+          entry.arrows = entry.directed
+            ? arrowsAlong(path, 150, gap).map(({ position, bearing }) =>
+                arrow(position, bearing, L).addTo(map!)
+              )
+            : [];
+        }
+      };
+      layOut();
+      map.on("zoomend", layOut);
       for (const [line, label] of tabbable) focusable(line, label);
     });
     return () => {
       cancelled = true;
       map?.remove();
     };
-  }, [data, hasKey, dark, active]);
+  }, [data, hasKey, dark, active, shown, recorded]);
 
-  if (!hasKey) {
+  const noKey = <p className="text-muted-foreground text-sm">The map isn&apos;t set up yet.</p>;
+  if (!hasKey && !riders) {
     return <p className="text-muted-foreground text-sm">The map isn&apos;t set up yet.</p>;
   }
 
@@ -223,7 +369,33 @@ export function CommuteMap({ data, hasKey }: { data: MapData; hasKey: boolean })
           </Button>
         ))}
       </div>
+      {people.length > 0 ? (
+        <div role="group" aria-label="Whose line to show" className="flex flex-wrap gap-2">
+          {[{ key: null, label: "Everyone", color: null }, ...people].map((person) => (
+            <Button
+              key={person.key ?? "everyone"}
+              type="button"
+              size="sm"
+              className="h-auto min-h-8 max-w-full rounded-full text-left whitespace-normal max-sm:min-h-11"
+              variant={shown === person.key ? "default" : "outline"}
+              aria-pressed={shown === person.key}
+              onClick={() => setOnly(person.key)}
+            >
+              {person.color ? (
+                <span
+                  aria-hidden="true"
+                  className="size-2.5 rounded-full"
+                  style={{ background: person.color }}
+                />
+              ) : null}
+              {person.label}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+      {hasKey ? null : noKey}
       <div
+        hidden={!hasKey}
         ref={container}
         className="relative z-0 h-80 w-full overflow-hidden rounded-2xl sm:h-96"
         role="group"
@@ -246,7 +418,7 @@ export function CommuteMap({ data, hasKey }: { data: MapData; hasKey: boolean })
           </>
         ) : null}
       </p>
-      {data.cars.length > 0 ? (
+      {!riders && data.cars.length > 0 ? (
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
           {data.cars.map((car) => (
             <li key={car.id} className="flex items-center gap-2">
@@ -260,7 +432,7 @@ export function CommuteMap({ data, hasKey }: { data: MapData; hasKey: boolean })
           ))}
         </ul>
       ) : null}
-      {transitLegible.length > 0 ? (
+      {!riders && transitLegible.length > 0 ? (
         <ul aria-label="Public transit riders" className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
           {transitLegible.map((rider) => (
             <li key={rider.userId} className="flex items-center gap-2">
@@ -277,7 +449,10 @@ export function CommuteMap({ data, hasKey }: { data: MapData; hasKey: boolean })
       {data.cars.some((car) => !car.dashed && car.lines.length > 0) ||
       transitNow.some((rider) => rider.legs.some((leg) => !leg.walk)) ||
       (data.between && !data.between.dashed) ? (
-        <p className="text-muted-foreground text-xs">Arrows show the direction of travel.</p>
+        <p className="text-muted-foreground text-xs">
+          Arrows show the direction of travel.
+          {ringed && " A ring marks where a car starts."}
+        </p>
       ) : null}
       {active === "between" && data.between && !data.between.dashed ? (
         <ul className="text-sm">
@@ -288,7 +463,7 @@ export function CommuteMap({ data, hasKey }: { data: MapData; hasKey: boolean })
           ))}
         </ul>
       ) : null}
-      {transitNow.length > 0 ? (
+      {!riders && transitNow.length > 0 ? (
         <p className="text-sm">
           <span className="text-muted-foreground">
             By public transit: {transitNow.map((rider) => rider.name).join(", ")}.
@@ -321,6 +496,7 @@ export function CommuteMap({ data, hasKey }: { data: MapData; hasKey: boolean })
       {data.notOnMap.length > 0 ? (
         <p className="text-muted-foreground text-sm">Not on map: {data.notOnMap.join(", ")}</p>
       ) : null}
+      {riders && active !== "between" ? riders[active] : null}
     </div>
   );
 }

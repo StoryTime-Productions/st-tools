@@ -64,4 +64,15 @@ describe("updateUserRoleAction", () => {
     });
     expect(revalidatePath).toHaveBeenCalledWith("/admin/members");
   });
+
+  it("refuses to demote the person asking", async () => {
+    const { updateUserRoleAction, getCurrentUser, update } = await loadAdminModule();
+    const id = "11111111-1111-4111-8111-111111111111";
+    getCurrentUser.mockResolvedValue({ id, role: "ADMIN" });
+
+    await expect(updateUserRoleAction(id, "MEMBER")).resolves.toEqual({
+      error: "You can't change your own role.",
+    });
+    expect(update).not.toHaveBeenCalled();
+  });
 });

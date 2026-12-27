@@ -121,7 +121,7 @@ export function DoneCard({
         ) : null}
       </div>
       <div className={cn("space-y-2 p-4", logo && "pt-8")}>
-        <h3 className="text-base font-semibold">
+        <h4 className="text-base font-semibold">
           {href ? (
             <Link
               href={href}
@@ -133,7 +133,7 @@ export function DoneCard({
           ) : (
             title
           )}
-        </h3>
+        </h4>
         {item.doneAt || item.place ? (
           <p className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-sm">
             {item.doneAt ? (

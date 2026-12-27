@@ -12,6 +12,7 @@ import { Carpools, RecomputeRoutes } from "@/app/hub/hangouts/[hangoutId]/_compo
 import { CostDialog, Costs } from "@/app/hub/hangouts/[hangoutId]/_components/costs";
 import { WhoCameList } from "@/app/hub/hangouts/[hangoutId]/_components/who-came";
 import { CommuteMap } from "@/app/hub/hangouts/[hangoutId]/_components/commute-map";
+import { CommuteRiders } from "@/app/hub/hangouts/[hangoutId]/_components/commute-riders";
 import { EditHangoutDetails } from "@/app/hub/hangouts/[hangoutId]/_components/edit-hangout-details";
 import { HangoutCover } from "@/app/hub/hangouts/[hangoutId]/_components/hangout-cover";
 import { Itinerary, StopDialog } from "@/app/hub/hangouts/[hangoutId]/_components/itinerary";
@@ -31,7 +32,7 @@ import { getAvailabilityResponses, getHangoutDetail, getMemberOptions } from "@/
 import { formatDeadline, HANGOUT_STATUS_LABEL } from "@/lib/hub-format";
 import { buildCommuteMap, toMapCar, toMapTransit } from "@/lib/commute-map";
 import { scheduleStops, timeText } from "@/lib/itinerary";
-import { whoCame } from "@/lib/who-came";
+import { ridersFor, whoCame } from "@/lib/who-came";
 import { getStopWeather } from "@/lib/weather";
 
 const isPast = (date: Date) => date.getTime() < Date.now();
@@ -131,16 +132,21 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
     hangout.transit.length > 0;
   const came = whoCame(hangout);
   // Shown once the hangout is over, or whenever someone was brought along.
-  const showCame = came.rows.length > 0 && (ended || hangout.guests.length > 0);
+  const showCame = came.members.length > 0 && (ended || hangout.guests.length > 0);
+  // Once it is over, the commute section is the record of who travelled how, and carpools go.
+  const showCommute =
+    showMapAndRides ||
+    !ended ||
+    hangout.attendees.some((attendee) => attendee.commute) ||
+    hangout.guests.some((guest) => guest.commute);
+  const showCarpools = !ended;
   const jumps = [
     ended && showCosts ? ["#costs", "Costs"] : null,
     collecting || hasDates ? ["#availability", "Availability"] : null,
     showItinerary ? ["#itinerary", "Itinerary"] : null,
     showCame ? ["#who-came", "Who came"] : null,
-    hangout.status === "SCHEDULED" && (showMapAndRides || !ended) ? ["#commute", "Commute"] : null,
-    hangout.status === "SCHEDULED" && (showMapAndRides || !ended)
-      ? ["#carpools", "Carpools"]
-      : null,
+    hangout.status === "SCHEDULED" && showCommute ? ["#commute", "Commute"] : null,
+    hangout.status === "SCHEDULED" && showCarpools ? ["#carpools", "Carpools"] : null,
     !ended && showCosts ? ["#costs", "Costs"] : null,
   ].filter((jump): jump is string[] => jump !== null);
 
@@ -252,19 +258,22 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
         </p>
       ) : null}
 
-      {hangout.discordThreadUrl ? (
-        <a
-          href={hangout.discordThreadUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="hover:bg-muted/40 inline-flex items-center gap-2 rounded-2xl border px-4 py-2 text-sm"
-        >
-          <MessageCircle className="size-4" aria-hidden="true" />
-          Discord thread
-        </a>
+      {hangout.discordThreadUrl || bucketItem ? (
+        <div className="flex flex-wrap gap-2">
+          {hangout.discordThreadUrl ? (
+            <a
+              href={hangout.discordThreadUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="hover:bg-muted/40 inline-flex min-h-11 items-center gap-2 rounded-2xl border px-4 py-2 text-sm md:min-h-0"
+            >
+              <MessageCircle className="size-4" aria-hidden="true" />
+              Discord thread
+            </a>
+          ) : null}
+          <BucketLink item={bucketItem} />
+        </div>
       ) : null}
-
-      <BucketLink item={bucketItem} />
 
       {ended ? costsCard : null}
 
@@ -298,15 +307,13 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
           </CardHeader>
           <CardContent className="space-y-4">
             {hangout.status === "SCHEDULED" && hangout.startSlot ? (
-              <fieldset disabled={ended} className="min-w-0">
-                <LockedIn
-                  hangoutId={hangout.id}
-                  startSlot={hangout.startSlot}
-                  attendees={hangout.attendees}
-                  userId={user.id}
-                  ended={ended}
-                />
-              </fieldset>
+              <LockedIn
+                hangoutId={hangout.id}
+                startSlot={hangout.startSlot}
+                attendees={hangout.attendees}
+                userId={user.id}
+                ended={ended}
+              />
             ) : null}
             {collecting && user.role === "ADMIN" ? (
               <EditableSetup
@@ -416,13 +423,23 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
         </Card>
       ) : null}
 
-      {hangout.status === "SCHEDULED" && (showMapAndRides || !ended) ? (
+      {hangout.status === "SCHEDULED" && showCommute ? (
         <Card id="commute" className="border-border/70 bg-background/85 rounded-3xl shadow-none">
           <CardHeader>
-            <CardTitle className="text-base">Commute map</CardTitle>
+            <CardTitle role="heading" aria-level={2} className="text-base">
+              {ended ? "Commute" : "Commute map"}
+            </CardTitle>
           </CardHeader>
           <CardContent>
             <CommuteMap
+              riders={
+                ended
+                  ? {
+                      there: <CommuteRiders data={ridersFor(hangout, "PICKUP")} />,
+                      home: <CommuteRiders data={ridersFor(hangout, "DROPOFF")} />,
+                    }
+                  : undefined
+              }
               hasKey={Boolean(process.env.TOMTOM_API_KEY)}
               data={buildCommuteMap(
                 hangout.stops.map((stop, index) => ({
@@ -440,36 +457,33 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
         </Card>
       ) : null}
 
-      {hangout.status === "SCHEDULED" && (showMapAndRides || !ended) ? (
+      {hangout.status === "SCHEDULED" && showCarpools ? (
         <Card id="carpools" className="border-border/70 bg-background/85 rounded-3xl shadow-none">
           <CardHeader className="flex flex-row items-center justify-between gap-2">
             <CardTitle className="text-base">Carpools</CardTitle>
-            {user.role === "ADMIN" && !ended && hangout.cars.length > 0 ? (
+            {user.role === "ADMIN" && hangout.cars.length > 0 ? (
               <RecomputeRoutes hangoutId={hangout.id} />
             ) : null}
           </CardHeader>
           <CardContent>
-            <fieldset disabled={ended} className="min-w-0">
-              <Carpools
-                hangoutId={hangout.id}
-                cars={hangout.cars}
-                attendees={hangout.attendees}
-                transit={hangout.transit}
-                weather={{ warnings, checked: weather.length > 0 }}
-                readOnly={ended}
-                stops={hangout.stops.flatMap((stop) =>
-                  stop.address ? [{ id: stop.id, title: stop.title, address: stop.address }] : []
-                )}
-                viewer={{
-                  id: user.id,
-                  isAdmin: user.role === "ADMIN",
-                  going: hangout.attendees.some(
-                    (attendee) => attendee.userId === user.id && attendee.status === "GOING"
-                  ),
-                  homeAddress: user.homeAddress,
-                }}
-              />
-            </fieldset>
+            <Carpools
+              hangoutId={hangout.id}
+              cars={hangout.cars}
+              attendees={hangout.attendees}
+              transit={hangout.transit}
+              weather={{ warnings, checked: weather.length > 0 }}
+              stops={hangout.stops.flatMap((stop) =>
+                stop.address ? [{ id: stop.id, title: stop.title, address: stop.address }] : []
+              )}
+              viewer={{
+                id: user.id,
+                isAdmin: user.role === "ADMIN",
+                going: hangout.attendees.some(
+                  (attendee) => attendee.userId === user.id && attendee.status === "GOING"
+                ),
+                homeAddress: user.homeAddress,
+              }}
+            />
           </CardContent>
         </Card>
       ) : null}

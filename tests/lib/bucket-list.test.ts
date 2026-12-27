@@ -4,6 +4,7 @@ import {
   canManageItem,
   disambiguate,
   doneDay,
+  groupBySeason,
   groupByStatus,
   normalizeNotes,
   normalizeTitle,
@@ -181,7 +182,7 @@ describe("canManageItem", () => {
 });
 
 describe("groupByStatus", () => {
-  it("splits by status, oldest first, and Done newest first", () => {
+  it("splits by status, newest first", () => {
     const d = (day: number) => new Date(`2026-11-${String(day).padStart(2, "0")}T00:00:00Z`);
     const grouped = groupByStatus([
       view("t2", { createdAt: d(5) }),
@@ -192,8 +193,8 @@ describe("groupByStatus", () => {
       view("d2", { status: "DONE", doneAt: d(20) }),
       view("d3", { status: "DONE", doneAt: null, createdAt: d(15) }),
     ]);
-    expect(grouped.TODO.map((i) => i.id)).toEqual(["t1", "t2"]);
-    expect(grouped.IN_PLAN.map((i) => i.id)).toEqual(["p0", "p1"]);
+    expect(grouped.TODO.map((i) => i.id)).toEqual(["t2", "t1"]);
+    expect(grouped.IN_PLAN.map((i) => i.id)).toEqual(["p1", "p0"]);
     expect(grouped.DONE.map((i) => i.id)).toEqual(["d2", "d3", "d1"]);
   });
 
@@ -207,6 +208,43 @@ describe("groupByStatus", () => {
       view("b", { status: "DONE", doneAt: null, createdAt: new Date("2026-11-09T00:00:00Z") }),
     ]);
     expect(grouped.DONE.map((i) => i.id)).toEqual(["b", "a"]);
+  });
+});
+
+describe("groupBySeason", () => {
+  it("orders newest year first, winter down to spring, then no year, then no season", () => {
+    const groups = groupBySeason([
+      view("none"),
+      view("fall26", { season: "FALL", seasonYear: 2026 }),
+      view("anyFall", { season: "FALL" }),
+      view("spring27", { season: "SPRING", seasonYear: 2027 }),
+      view("winter26", { season: "WINTER", seasonYear: 2026 }),
+      view("fall26b", { season: "FALL", seasonYear: 2026 }),
+    ]);
+    expect(groups.map((g) => g.label)).toEqual([
+      "Spring 2027",
+      "Winter 2026",
+      "Fall 2026",
+      "Fall",
+      "No season",
+    ]);
+    // items keep the order they came in, which groupByStatus already made newest first
+    expect(groups[2].items.map((i) => i.id)).toEqual(["fall26", "fall26b"]);
+  });
+
+  it("can keep the order items came in, for a column sorted by event date", () => {
+    const items = [
+      view("june", { season: "SUMMER", seasonYear: 2027 }),
+      view("january", { season: "WINTER", seasonYear: 2027 }),
+    ];
+    expect(groupBySeason(items, { keepOrder: true }).map((g) => g.label)).toEqual([
+      "Summer 2027",
+      "Winter 2027",
+    ]);
+  });
+
+  it("returns no groups for no items", () => {
+    expect(groupBySeason([])).toEqual([]);
   });
 });
 
@@ -242,7 +280,7 @@ describe("bucket list queries", () => {
           { user: { id: "u-bob", name: "Bob", email: "b@x.test", avatarUrl: "https://img/b.png" } },
           { user: { id: "u-cy", name: null, email: "cy@x.test", avatarUrl: null } },
         ],
-        guests: [{ name: "Devon" }],
+        guests: [{ name: "Rowan" }],
       },
     ],
     tags: [{ name: "outdoors" }, { name: "summer" }],
@@ -272,7 +310,7 @@ describe("bucket list queries", () => {
       people: [
         { id: "u-bob", name: "Bob", avatarUrl: "https://img/b.png", member: true },
         { id: "u-cy", name: "cy", avatarUrl: null, member: true },
-        { id: null, name: "Devon", avatarUrl: null, member: false },
+        { id: null, name: "Rowan", avatarUrl: null, member: false },
       ],
       id: "b1",
       suggestedByName: "Alice",
@@ -390,7 +428,7 @@ describe("bucket list queries", () => {
 });
 
 describe("noteProse and noteWhere", () => {
-  const notes = "Where: La Voie\nWith: Aiden, Devon\nCollecting the yearbooks.";
+  const notes = "Where: La Voie\nWith: Ellis, Rowan\nCollecting the yearbooks.";
 
   it("keeps only the prose of a backfilled note", () => {
     expect(noteProse(notes)).toBe("Collecting the yearbooks.");

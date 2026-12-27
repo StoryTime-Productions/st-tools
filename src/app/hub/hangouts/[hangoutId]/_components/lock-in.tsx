@@ -150,7 +150,7 @@ export function LockedIn({
   startSlot: string;
   attendees: { userId: string; name: string; status: string }[];
   userId: string;
-  /** The hangout is over, so the attendance buttons are disabled and the card says why. */
+  /** The hangout is over, so the attendance buttons give way to the answer that was given. */
   ended?: boolean;
 }) {
   const [isPending, run] = useAction();
@@ -169,34 +169,39 @@ export function LockedIn({
             {dayLabel(day, DAY)} · {timeLabel(time)} EST
           </p>
         </div>
-        <div className="space-y-1">
-          {ended ? (
-            <p className="text-muted-foreground text-xs sm:text-right">
-              This hangout has ended, so responses are closed.
-            </p>
-          ) : null}
+        {ended ? (
           <p className="text-muted-foreground text-xs sm:text-right">
-            Your response: {mineLabel ?? "Not answered"}
+            This hangout has ended. Your response: {mineLabel ?? "Not answered"}
           </p>
-          <div className="grid grid-cols-3 gap-1 sm:flex" role="group" aria-label="Your attendance">
-            {STATUSES.map(([status, label]) => (
-              <Button
-                key={status}
-                size="sm"
-                variant={mine === status ? "default" : "outline"}
-                className="h-11 whitespace-nowrap sm:h-8"
-                aria-pressed={mine === status}
-                disabled={isPending}
-                onClick={() =>
-                  run(() => setAttendanceAction({ hangoutId, status }), "Attendance saved")
-                }
-              >
-                {mine === status ? <Check className="size-4" aria-hidden="true" /> : null}
-                {label}
-              </Button>
-            ))}
+        ) : (
+          <div className="space-y-1">
+            <p className="text-muted-foreground text-xs sm:text-right">
+              Your response: {mineLabel ?? "Not answered"}
+            </p>
+            <div
+              className="grid grid-cols-3 gap-1 sm:flex"
+              role="group"
+              aria-label="Your attendance"
+            >
+              {STATUSES.map(([status, label]) => (
+                <Button
+                  key={status}
+                  size="sm"
+                  variant={mine === status ? "default" : "outline"}
+                  className="h-11 whitespace-nowrap sm:h-8"
+                  aria-pressed={mine === status}
+                  disabled={isPending}
+                  onClick={() =>
+                    run(() => setAttendanceAction({ hangoutId, status }), "Attendance saved")
+                  }
+                >
+                  {mine === status ? <Check className="size-4" aria-hidden="true" /> : null}
+                  {label}
+                </Button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
       </div>
       <dl className="space-y-3">
         {STATUSES.map(([status, label]) => {
