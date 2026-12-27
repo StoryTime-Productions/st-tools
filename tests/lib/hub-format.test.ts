@@ -10,6 +10,7 @@ import {
   projectInitials,
   quarterOptions,
   quartersBetween,
+  sortByLatestEnd,
   sortBySoonestEnd,
 } from "@/lib/hub-format";
 
@@ -123,5 +124,34 @@ describe("formatDeadline", () => {
   it("accepts an ISO string and follows daylight saving", () => {
     // 14:45 UTC on Dec 12 is 9:45 AM in Toronto (EST)
     expect(formatDeadline("2026-12-12T14:45:00Z")).toBe("Dec 12, 9:45 AM");
+  });
+});
+
+describe("past ordering", () => {
+  const item = (title: string, quarter: string | null, date: string | null = null) => ({
+    title,
+    startQuarter: quarter,
+    endQuarter: quarter,
+    initiativeName: null,
+    date,
+  });
+  const items = [
+    item("undated", null),
+    item("older", "2026-Q1", "2026-02-01T18:00"),
+    item("early", "2026-Q3", "2026-07-02T18:00"),
+    item("late", "2026-Q3", "2026-09-20T18:00"),
+  ];
+  const titles = (list: { title: string }[]) => list.map((entry) => entry.title);
+
+  it("lists the newest first and undated last, in every view", () => {
+    expect(titles(sortByLatestEnd(items))).toEqual(["late", "early", "older", "undated"]);
+    const quarters = groupByQuarter(items, "No date", { newestFirst: true });
+    expect(quarters.map((group) => titles(group.projects))).toEqual([
+      ["late", "early"],
+      ["older"],
+      ["undated"],
+    ]);
+    const [group] = groupByInitiative(items, { newestFirst: true });
+    expect(titles(group.projects)).toEqual(["late", "early", "older", "undated"]);
   });
 });

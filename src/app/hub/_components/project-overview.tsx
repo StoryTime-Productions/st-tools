@@ -18,6 +18,7 @@ import {
   groupByQuarter,
   HANGOUT_STATUS_LABEL,
   projectInitials,
+  sortByLatestEnd,
   sortBySoonestEnd,
   type ProjectGroup,
 } from "@/lib/hub-format";
@@ -92,6 +93,7 @@ type Item =
       startQuarter: string | null;
       endQuarter: string | null;
       initiativeName: string;
+      date: string | null;
       hangout: HangoutCardInfo;
     };
 
@@ -106,14 +108,24 @@ function hangoutItem(hangout: HangoutCardInfo): Item {
     startQuarter: quarter,
     endQuarter: quarter,
     initiativeName: "Hangouts",
+    date: hangout.startSlot,
     hangout,
   };
 }
 
-function groupItems(items: Item[], view: View, undatedLabel: string): ProjectGroup<Item>[] {
-  if (view === "quarter") return groupByQuarter(items, undatedLabel);
-  if (view === "initiative") return groupByInitiative(items);
-  return [{ label: "", projects: sortBySoonestEnd(items) }];
+function sortItems(items: Item[], newestFirst: boolean) {
+  return newestFirst ? sortByLatestEnd(items) : sortBySoonestEnd(items);
+}
+
+function groupItems(
+  items: Item[],
+  view: View,
+  undatedLabel: string,
+  newestFirst: boolean
+): ProjectGroup<Item>[] {
+  if (view === "quarter") return groupByQuarter(items, undatedLabel, { newestFirst });
+  if (view === "initiative") return groupByInitiative(items, { newestFirst });
+  return [{ label: "", projects: sortItems(items, newestFirst) }];
 }
 
 function isPast(item: Item) {
@@ -181,7 +193,7 @@ export function ProjectOverview({
 
       {mode === "mixed" ? (
         <ItemGroups
-          groups={groupItems([...hangoutItems, ...projectItems], view, "No date")}
+          groups={groupItems([...hangoutItems, ...projectItems], view, "No date", showPast)}
           empty={
             showPast
               ? "Nothing finished or cancelled yet."
@@ -193,7 +205,7 @@ export function ProjectOverview({
           <section aria-label="Hangouts" className="space-y-3">
             <h2 className="text-xl font-semibold tracking-tight">Hangouts</h2>
             <ItemGroups
-              groups={[{ label: "", projects: sortBySoonestEnd(hangoutItems) }]}
+              groups={[{ label: "", projects: sortItems(hangoutItems, showPast) }]}
               empty={showPast ? "No cancelled hangouts." : "No hangouts planned."}
             />
           </section>
@@ -201,7 +213,7 @@ export function ProjectOverview({
             <h2 className="text-xl font-semibold tracking-tight">Projects</h2>
             <ItemGroups
               nested
-              groups={groupItems(projectItems, view, "No quarter")}
+              groups={groupItems(projectItems, view, "No quarter", showPast)}
               empty={
                 showPast
                   ? "No finished projects yet."

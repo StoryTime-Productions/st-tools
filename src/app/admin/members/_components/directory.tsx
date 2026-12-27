@@ -39,7 +39,7 @@ function DiscordAccount({ id, lookup }: { id: string | null; lookup: DiscordLook
         </p>
         {account.role ? (
           <div className="space-y-1">
-            <p className="text-muted-foreground text-xs">Discord role</p>
+            <span className="sr-only">Discord role: </span>
             <Badge
               variant="secondary"
               className="max-w-full shrink text-left break-words whitespace-normal"

@@ -16,7 +16,7 @@ interface ApiMember {
   nick?: string | null;
   avatar?: string | null;
   roles: string[];
-  user: { username: string; global_name?: string | null; avatar?: string | null };
+  user: { id: string; username: string; global_name?: string | null; avatar?: string | null };
 }
 
 interface ApiRole {
@@ -40,33 +40,38 @@ export async function getDiscordMembers(ids: string[]): Promise<DiscordLookup> {
       signal: AbortSignal.timeout(5000),
     });
 
-  const roles: ApiRole[] = await get("/roles")
-    .then((res) => (res.ok ? res.json() : []))
-    .catch(() => []);
+  // one request for the whole server: asking per person runs into Discord's rate limit
+  const [roles, members] = await Promise.all([
+    get("/roles")
+      .then((res): Promise<ApiRole[]> | ApiRole[] => (res.ok ? res.json() : []))
+      .catch((): ApiRole[] => []),
+    get("/members?limit=1000")
+      .then((res): Promise<ApiMember[]> | null => (res.ok ? res.json() : null))
+      .catch(() => null),
+  ]);
+  // left empty: the page says it could not load
+  if (!members) return found;
   roles.sort((a, b) => b.position - a.position);
 
-  await Promise.all(
-    ids.map(async (id) => {
-      try {
-        const res = await get(`/members/${id}`);
-        if (res.status === 404) found.set(id, "absent");
-        if (!res.ok) return;
-        const { nick, avatar, user, roles: held }: ApiMember = await res.json();
-        const mine = roles.filter((role) => held.includes(role.id));
-        found.set(id, {
-          name: nick ?? user.global_name ?? user.username,
-          username: user.username,
-          avatarUrl: avatar
-            ? `${CDN}/guilds/${guild}/users/${id}/avatars/${avatar}.png?size=80`
-            : user.avatar
-              ? `${CDN}/avatars/${id}/${user.avatar}.png?size=80`
-              : `${CDN}/embed/avatars/0.png`,
-          role: (mine.find((role) => role.hoist) ?? mine[0])?.name ?? null,
-        });
-      } catch {
-        // left out of the map: the page says it could not load
-      }
-    })
-  );
+  const byId = new Map(members.map((member) => [member.user.id, member]));
+  for (const id of ids) {
+    const member = byId.get(id);
+    if (!member) {
+      found.set(id, "absent");
+      continue;
+    }
+    const { nick, avatar, user, roles: held } = member;
+    const mine = roles.filter((role) => held.includes(role.id));
+    found.set(id, {
+      name: nick ?? user.global_name ?? user.username,
+      username: user.username,
+      avatarUrl: avatar
+        ? `${CDN}/guilds/${guild}/users/${id}/avatars/${avatar}.png?size=80`
+        : user.avatar
+          ? `${CDN}/avatars/${id}/${user.avatar}.png?size=80`
+          : `${CDN}/embed/avatars/0.png`,
+      role: (mine.find((role) => role.hoist) ?? mine[0])?.name ?? null,
+    });
+  }
   return found;
 }
