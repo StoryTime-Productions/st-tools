@@ -172,6 +172,18 @@ describe("CommuteMap", () => {
     expect(leaflet.instance.fitBounds.mock.calls[0][0]).toContainEqual([4, 4]);
   });
 
+  it("keeps the map when a re-fetch brings the same data, and redraws when it changes", async () => {
+    const { rerender } = render(<CommuteMap data={DATA} hasKey />);
+    await waitFor(() => expect(leaflet.map).toHaveBeenCalledTimes(1));
+
+    rerender(<CommuteMap data={structuredClone(DATA)} hasKey />);
+    expect(leaflet.instance.remove).not.toHaveBeenCalled();
+    expect(leaflet.map).toHaveBeenCalledTimes(1);
+
+    rerender(<CommuteMap data={{ ...DATA, cars: [] }} hasKey />);
+    await waitFor(() => expect(leaflet.map).toHaveBeenCalledTimes(2));
+  });
+
   it("leaves the start ring off a car that sets off from a numbered stop", async () => {
     const atStop = {
       ...DATA,
