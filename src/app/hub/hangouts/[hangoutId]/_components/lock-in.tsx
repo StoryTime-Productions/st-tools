@@ -72,8 +72,8 @@ export function RankedSlots({
       <p className="text-sm font-medium">Best times</p>
       <p className="text-muted-foreground text-xs">
         {canLock
-          ? "Most people free first, then earliest. Lock one in to schedule the hangout."
-          : "Most people free first, then earliest. Admins lock in the final time."}
+          ? "Most free first. Lock one in to schedule it."
+          : "Most free first. Admins lock in the time."}
       </p>
       <ol className="space-y-2">
         {runs.map((option, index) => (
@@ -175,9 +175,6 @@ export function LockedIn({
           </p>
         ) : (
           <div className="space-y-1">
-            <p className="text-muted-foreground text-xs sm:text-right">
-              Your response: {mineLabel ?? "Not answered"}
-            </p>
             <div
               className="grid grid-cols-3 gap-1 sm:flex"
               role="group"
@@ -206,6 +203,7 @@ export function LockedIn({
       <dl className="space-y-3">
         {STATUSES.map(([status, label]) => {
           const people = attendees.filter((attendee) => attendee.status === status);
+          if (people.length === 0 && status !== "GOING") return null;
           return (
             <div key={status} className="flex flex-col gap-1 sm:flex-row sm:gap-3">
               <dt className="w-28 shrink-0 font-medium">

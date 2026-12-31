@@ -77,7 +77,7 @@ describe("RankedSlots", () => {
     );
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
 
-    expect(screen.getByText(/Admins lock in the final time/)).toBeInTheDocument();
+    expect(screen.getByText(/Admins lock in the time/)).toBeInTheDocument();
 
     rerender(<RankedSlots hangoutId="h1" runs={[]} total={0} canLock />);
     expect(container).toBeEmptyDOMElement();
@@ -103,13 +103,14 @@ describe("LockedIn", () => {
     );
 
     expect(screen.getByText("Locked in")).toBeInTheDocument();
-    expect(screen.getByText("Your response: Going")).toBeInTheDocument();
+    // the pressed toggle already says it
+    expect(screen.queryByText("Your response: Going")).not.toBeInTheDocument();
     expect(screen.getByText("Sat, Oct 3 · 2:00 PM EST")).toBeInTheDocument();
     expect(screen.getByText("Going (2)")).toBeInTheDocument();
-    expect(screen.getByText("Maybe (0)")).toBeInTheDocument();
+    expect(screen.queryByText("Maybe (0)")).not.toBeInTheDocument();
     expect(screen.getByText("Alice")).toBeInTheDocument();
     expect(screen.getByText("Bob")).toBeInTheDocument();
-    expect(screen.getAllByText("Nobody yet")).toHaveLength(2);
+    expect(screen.queryByText("Nobody yet")).not.toBeInTheDocument();
   });
 
   it("swaps the attendance buttons for the answer once the hangout has ended", () => {

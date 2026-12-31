@@ -178,6 +178,7 @@ function CostRow({
                 const ok = await confirm("The item and its shares are removed.", {
                   title: `Delete "${item.title}"?`,
                   confirmLabel: "Delete",
+                  destructive: true,
                 });
                 if (ok) run(() => deleteCostAction(item.id), "Cost deleted");
               }}
@@ -375,9 +376,7 @@ export function CostDialog({
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{item ? "Edit cost" : "Add a cost"}</DialogTitle>
-          <DialogDescription>
-            The amount is the total, split evenly between the people you pick who are Going.
-          </DialogDescription>
+          <DialogDescription>Split evenly between the people you pick.</DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
@@ -395,6 +394,9 @@ export function CostDialog({
                 value={form.amount}
                 onChange={set("amount")}
               />
+              {form.amount !== "" && !(Number(form.amount) > 0) ? (
+                <p className="text-destructive text-xs">Enter more than 0.</p>
+              ) : null}
             </div>
           </div>
           <div className="space-y-2">
@@ -470,7 +472,7 @@ export function CostDialog({
           </div>
           <DialogFooter
             showCloseButton
-            className="bg-background before:from-background sticky bottom-0 -mx-6 -mb-6 border-t px-6 py-4 before:pointer-events-none before:absolute before:inset-x-0 before:-top-8 before:h-8 before:bg-gradient-to-t before:to-transparent"
+            className="bg-background before:from-background sticky -bottom-6 -mx-6 -mb-6 border-t px-6 py-4 before:pointer-events-none before:absolute before:inset-x-0 before:-top-8 before:h-8 before:bg-gradient-to-t before:to-transparent"
           >
             <Button
               type="submit"

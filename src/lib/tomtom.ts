@@ -15,7 +15,10 @@ const BIAS = "lat=43.65&lon=-79.38";
 
 function toAddress({ poi, address, position }: SearchResult): GeocodedAddress {
   const text = address.freeformAddress;
-  return { address: poi ? `${poi.name}, ${text}` : text, ...position };
+  return {
+    address: poi && !text.startsWith(poi.name) ? `${poi.name}, ${text}` : text,
+    ...position,
+  };
 }
 
 /** TomTom fuzzy search in Canada (addresses and named places), or null when TomTom can't be used. */
@@ -59,6 +62,17 @@ export async function locateAddress(address: string | null, previous?: string | 
   const match = await geocodeAddress(address);
   if (match === "no-match") return { error: "Couldn't find that address. Check it and try again." };
   return { address: match?.address ?? address, lat: match?.lat ?? null, lon: match?.lon ?? null };
+}
+
+/**
+ * A home address may only change to a picked suggestion or to nothing: null when
+ * it is unchanged, an error for typed text.
+ */
+export function pickedHome(address: string, previous: string | null, position?: Point) {
+  if (!address) return { address: null, lat: null, lon: null };
+  if (position) return { address, lat: position.lat, lon: position.lon };
+  if (address === previous) return null;
+  return { error: "Pick an address from the suggestions." };
 }
 
 export interface Point {

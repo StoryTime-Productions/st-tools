@@ -89,9 +89,6 @@ export default async function BoardsPage() {
             </div>
             <div className="space-y-2">
               <h2 className="text-xl font-semibold tracking-tight">No boards yet</h2>
-              <p className="text-muted-foreground max-w-md text-sm leading-6">
-                Create your first board to start organising work with columns and cards.
-              </p>
             </div>
             <CreateBoardDialog triggerLabel="Create your first board" />
           </CardContent>

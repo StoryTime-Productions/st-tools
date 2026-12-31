@@ -352,9 +352,6 @@ export function SessionCollaborationCard({
           </section>
         ) : (
           <section className="space-y-3">
-            <p className="text-muted-foreground text-sm">
-              Focus together. Start a session or join one.
-            </p>
             <div className="flex gap-2">
               <Input
                 aria-label="Session title"

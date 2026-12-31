@@ -13,16 +13,20 @@ export function WeatherChip({ weather }: { weather: StopWeather }) {
     return <p className="text-muted-foreground text-xs">{NO_FORECAST[weather.status]}</p>;
   }
   const { label, Icon } = describeWeather(weather.code);
+  // the line already gives the sky and the chance of precipitation; warn only about the rest
+  const extra = weather.warnings.filter(
+    (warning) => warning !== label && !warning.endsWith("% precipitation")
+  );
   return (
     <p className="flex flex-wrap items-center gap-x-2 text-xs">
       <Icon className="size-4" aria-hidden="true" />
-      <span>
+      <span className={weather.warnings.length > 0 ? "text-destructive font-medium" : undefined}>
         {label}, {weather.temperature}°C · {weather.chance}% precipitation
       </span>
-      {weather.warnings.length > 0 ? (
+      {extra.length > 0 ? (
         <span className="text-destructive inline-flex items-center gap-1 font-medium">
           <TriangleAlert className="size-3.5" aria-hidden="true" />
-          {weather.warnings.join(", ")}
+          {extra.join(", ")}
         </span>
       ) : null}
     </p>

@@ -29,6 +29,14 @@ export function hourWarnings(hour: HourForecast) {
   return warnings;
 }
 
+/** Distinct warnings with only the highest precipitation figure kept. */
+export function mergeWarnings(warnings: string[]) {
+  const unique = [...new Set(warnings)];
+  const rain = unique.filter((warning) => warning.endsWith("% precipitation"));
+  const highest = rain.sort((a, b) => parseInt(b) - parseInt(a))[0];
+  return unique.filter((warning) => !rain.includes(warning) || warning === highest);
+}
+
 const SNOW = [71, 73, 75, 77, 85, 86];
 const RAIN = [51, 53, 55, 61, 63, 65, 80, 81, 82];
 const FOG = [45, 48];

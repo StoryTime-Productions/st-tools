@@ -5,6 +5,8 @@ import { getCurrentUser } from "@/lib/get-current-user";
 import { getCalendarHangouts } from "@/lib/hangouts";
 import { getCalendarCards } from "@/lib/hub";
 
+export const metadata = { title: "Calendar" };
+
 export default async function HubCalendarPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/auth/sign-in");

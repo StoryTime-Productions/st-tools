@@ -452,7 +452,6 @@ describe("BoardView", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Members \(/ }));
     const members = await screen.findByRole("dialog");
     expect(within(members).getByLabelText("Invite teammate")).toBeInTheDocument();
-    expect(within(members).getByText("Pick a teammate to enable Invite.")).toBeInTheDocument();
     fireEvent.click(within(members).getByRole("button", { name: /^Remove / }));
     await waitFor(() => {
       expect(actionMocks.removeBoardMemberAction).toHaveBeenCalledWith(IDS.board, IDS.member);

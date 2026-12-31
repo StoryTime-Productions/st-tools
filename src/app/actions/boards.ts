@@ -49,7 +49,7 @@ const labelSchema = z
   .string()
   .trim()
   .min(1, "Label cannot be empty")
-  .max(32, "Labels must be 32 characters or fewer");
+  .max(40, "Tags must be 40 characters or fewer");
 
 const checklistItemSchema = z.object({
   content: z

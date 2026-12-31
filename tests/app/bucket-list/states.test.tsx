@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import BucketListError from "@/app/bucket-list/error";
+
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 import BucketListLoading from "@/app/bucket-list/loading";
 
 describe("bucket list loading and error states", () => {
@@ -18,6 +21,8 @@ describe("bucket list loading and error states", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load Touching Grass");
     expect(log).toHaveBeenCalledWith(error);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    // the failed data is fetched again, not just re-rendered
+    expect(refresh).toHaveBeenCalled();
     expect(reset).toHaveBeenCalled();
     log.mockRestore();
   });

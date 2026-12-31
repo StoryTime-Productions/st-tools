@@ -132,7 +132,7 @@ function ItemGroups({ groups, empty }: { groups: ProjectGroup<ProjectSummary>[];
   return groups.map((group) => (
     <section key={group.label || "all"} aria-label={group.label || undefined} className="space-y-3">
       {group.label ? <h2 className="text-sm font-medium">{group.label}</h2> : null}
-      <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {group.projects.map((project) => (
           <li key={project.id}>
             <ProjectCard project={project} />

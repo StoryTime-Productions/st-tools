@@ -25,8 +25,8 @@ describe("timeline core", () => {
 
   it("reads before and after JSON as lines", () => {
     expect(detailLines(["2026-03-07T14:00", "2026-03-07T15:00"])).toEqual([
-      "Sat, Mar 7, 2:00 p.m.",
-      "Sat, Mar 7, 3:00 p.m.",
+      "Sat, Mar 7, 2:00 PM",
+      "Sat, Mar 7, 3:00 PM",
     ]);
     expect(detailLines({ title: "Dinner", amountCents: 21240, seats: 4 })).toEqual([
       "Title: Dinner",
@@ -40,10 +40,10 @@ describe("timeline core", () => {
 
   it("rewrites slot stamps as readable Toronto times", () => {
     expect(readableSlots("Test locked in 2026-12-12 18:00")).toBe(
-      "Test locked in Sat, Dec 12, 6:00 p.m."
+      "Test locked in Sat, Dec 12, 6:00 PM"
     );
     expect(detailLines({ startSlot: "2026-12-12T18:00" })).toEqual([
-      "Start slot: Sat, Dec 12, 6:00 p.m.",
+      "Start slot: Sat, Dec 12, 6:00 PM",
     ]);
     expect(readableSlots("Edited Dinner")).toBe("Edited Dinner");
   });

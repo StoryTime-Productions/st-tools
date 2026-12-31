@@ -1,5 +1,6 @@
 "use client";
 
+import { LinkPending } from "@/components/link-pending";
 import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import {
@@ -52,8 +53,8 @@ const STATUS_ICON: Record<BucketStatus, typeof Circle> = {
 const PHASE_LABEL = {
   COLLECTING: "Collecting availability",
   SCHEDULED: "Scheduled",
-  SETTLING_UP: "Ended",
-  DONE: "Ended",
+  SETTLING_UP: "Settling up",
+  DONE: "Done",
 };
 
 function answerBy(item: BucketItemView) {
@@ -223,6 +224,7 @@ export function BucketItemCard({
             className="focus-visible:ring-ring/50 -mx-1 rounded-md px-1 underline-offset-4 outline-none after:absolute after:inset-0 after:rounded-3xl hover:underline focus-visible:ring-[3px]"
           >
             {item.title}
+            <LinkPending />
           </Link>
         </h4>
         {(item.description ?? item.notes) ? (

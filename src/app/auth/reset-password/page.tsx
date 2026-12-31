@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { ResetPasswordForm } from "./reset-password-form";
 
+export const metadata = { title: "Reset password" };
+
 export default async function ResetPasswordPage() {
   const supabase = await createClient();
   const {
@@ -24,9 +26,7 @@ export default async function ResetPasswordPage() {
         <CardTitle className="text-2xl" role="heading" aria-level={1}>
           This link has expired
         </CardTitle>
-        <CardDescription>
-          Reset links work once and only for a short time. Request a new one to continue.
-        </CardDescription>
+        <CardDescription>Reset links work once, for a short time.</CardDescription>
       </CardHeader>
       <CardFooter className="justify-center">
         <Button asChild className="w-full">

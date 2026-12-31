@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -211,10 +212,12 @@ export function HangoutDialog({
             <p className="text-muted-foreground pb-8 text-sm">Pick an item to continue.</p>
           ) : null}
 
-          <DialogFooter
-            showCloseButton
-            className="bg-background before:from-background sticky bottom-0 -mx-6 -mb-6 border-t px-6 py-4 before:pointer-events-none before:absolute before:inset-x-0 before:-top-8 before:h-8 before:bg-gradient-to-t before:to-transparent"
-          >
+          <DialogFooter className="bg-background before:from-background sticky -bottom-6 -mx-6 -mb-6 border-t px-6 py-4 before:pointer-events-none before:absolute before:inset-x-0 before:-top-8 before:h-8 before:bg-gradient-to-t before:to-transparent">
+            <DialogClose asChild>
+              <Button type="button" variant="outline">
+                Cancel
+              </Button>
+            </DialogClose>
             <Button
               type="submit"
               disabled={isPending || title.trim().length === 0 || (!hangout && !itemId)}
@@ -237,6 +240,7 @@ export function CancelHangoutButton({ hangoutId, title }: { hangoutId: string; t
     const ok = await confirm("The hangout is kept as a record.", {
       title: `Cancel "${title}"?`,
       confirmLabel: "Cancel hangout",
+      destructive: true,
       cancelLabel: "Keep it",
     });
     if (!ok) return;

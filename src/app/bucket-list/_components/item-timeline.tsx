@@ -115,11 +115,7 @@ function Changes({ detail }: { detail: NonNullable<TimelineEntryView["detail"]> 
 /** Option A: compact log rows, day groups, the actor's avatar as each entry's icon. */
 export function ItemTimeline({ entries }: { entries: TimelineEntryView[] }) {
   if (entries.length === 0) {
-    return (
-      <p className="text-muted-foreground py-4 text-sm">
-        Nothing has happened yet. Changes to the hangout show up here as they are made.
-      </p>
-    );
+    return <p className="text-muted-foreground py-4 text-sm">Nothing has happened yet.</p>;
   }
   return (
     <div>

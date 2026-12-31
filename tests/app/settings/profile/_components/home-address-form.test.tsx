@@ -48,7 +48,8 @@ describe("HomeAddressForm", () => {
     submit("290 bremner");
     await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith("Home address saved"));
     expect(actionMocks.updateHomeAddressAction).toHaveBeenCalledWith("290 bremner", undefined);
-    expect(screen.getByText("Saved as: 290 Bremner Blvd, Toronto")).toBeInTheDocument();
+    // the field already shows what was saved, so it isn't repeated underneath
+    expect(screen.queryByText(/Saved as/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Home address")).toHaveValue("290 Bremner Blvd, Toronto");
   });
 
@@ -60,11 +61,10 @@ describe("HomeAddressForm", () => {
       error: "Couldn't find that address. Check it and try again.",
     });
     submit("zzqq");
-    await waitFor(() =>
-      expect(toastMocks.error).toHaveBeenCalledWith(
-        "Couldn't find that address. Check it and try again."
-      )
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't find that address. Check it and try again."
     );
+    expect(screen.getByLabelText("Home address")).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByLabelText("Home address")).toHaveValue("zzqq");
 
     actionMocks.updateHomeAddressAction.mockResolvedValueOnce({
@@ -176,7 +176,7 @@ describe("HomeAddressForm", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Save address" }));
     });
-    expect(toastMocks.error).toHaveBeenCalledWith("Couldn't save the address. Try again.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't save the address. Try again.");
     expect(input).toHaveValue("zzqq");
     vi.useRealTimers();
   });

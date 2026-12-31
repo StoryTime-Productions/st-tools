@@ -74,7 +74,10 @@ const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 function valueText(key: string, value: unknown) {
   if (typeof value === "number" && key.endsWith("Cents")) return money(value);
   if (Array.isArray(value)) return value.join(", ");
-  return String(value);
+  const text = String(value);
+  return ["type", "mode", "direction"].includes(key)
+    ? text.charAt(0) + text.slice(1).toLowerCase()
+    : text;
 }
 
 /** A before/after JSON value as readable lines; empty when it holds nothing worth showing. */
@@ -105,7 +108,7 @@ export function discordPostOf(after: unknown) {
 }
 
 const ISO_SLOT = /(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/g;
-const SLOT_FORMAT = new Intl.DateTimeFormat("en-CA", {
+const SLOT_FORMAT = new Intl.DateTimeFormat("en-US", {
   weekday: "short",
   month: "short",
   day: "numeric",

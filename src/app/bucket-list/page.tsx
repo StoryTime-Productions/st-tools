@@ -5,6 +5,8 @@ import { getCurrentUser } from "@/lib/get-current-user";
 import { getCancelledHangouts, getItemTimeline } from "@/lib/hangout-timeline";
 import { getMemberOptions } from "@/lib/hangouts";
 
+export const metadata = { title: "Touching Grass" };
+
 export default async function BucketListPage({
   searchParams,
 }: {

@@ -153,9 +153,7 @@ export function CountdownsCard({
         {countdowns.length === 0 ? (
           <div className="flex items-start gap-3">
             <Timer className="text-muted-foreground mt-0.5 size-5 shrink-0" aria-hidden="true" />
-            <p className="text-muted-foreground text-sm">
-              Nothing to count down to yet. Use New to add a date you are looking forward to.
-            </p>
+            <p className="text-muted-foreground text-sm">Nothing to count down to yet.</p>
           </div>
         ) : (
           <ul className="space-y-3">

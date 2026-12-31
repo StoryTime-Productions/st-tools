@@ -8,6 +8,7 @@ import { createProjectAction } from "@/app/actions/hub";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -135,7 +136,12 @@ export function NewProjectDialog({ initiatives }: { initiatives: InitiativeOptio
             disabled={isPending}
           />
 
-          <DialogFooter showCloseButton>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button type="button" variant="outline">
+                Cancel
+              </Button>
+            </DialogClose>
             <Button
               type="submit"
               disabled={isPending || title.trim().length === 0 || !initiativeId}

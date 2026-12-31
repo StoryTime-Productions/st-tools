@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
-import { geocodeAddress, suggestAddresses, type GeocodedAddress } from "@/lib/tomtom";
+import { pickedHome, suggestAddresses, type GeocodedAddress } from "@/lib/tomtom";
 
 export type ProfileActionResult = { error: string } | { success: true };
 
@@ -84,21 +84,23 @@ export async function updateHomeAddressAction(
   } = await supabase.auth.getUser();
   if (!user) return { error: "Not authenticated" };
 
-  const match = !parsed.data
-    ? null
-    : position.data
-      ? { address: parsed.data, ...position.data }
-      : await geocodeAddress(parsed.data);
-  if (match === "no-match") return { error: "Couldn't find that address. Check it and try again." };
-
-  const address = match?.address ?? (parsed.data || null);
-  await prisma.user.update({
+  const current = await prisma.user.findUnique({
     where: { id: user.id },
-    data: { homeAddress: address, homeLat: match?.lat ?? null, homeLon: match?.lon ?? null },
+    select: { homeAddress: true, homeLat: true },
   });
+  const home = pickedHome(parsed.data, current?.homeAddress ?? null, position.data);
+  if (home && "error" in home) return { error: home.error! };
+  if (home) {
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { homeAddress: home.address, homeLat: home.lat, homeLon: home.lon },
+    });
+  }
+  const address = home ? home.address : (current?.homeAddress ?? null);
+  const located = (home ? home.lat : current?.homeLat) != null;
 
   revalidatePath("/settings/profile");
-  return { success: true, address, located: Boolean(match) };
+  return { success: true, address, located };
 }
 
 // ─── Update appearance ────────────────────────────────────────────────────────

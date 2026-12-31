@@ -7,6 +7,8 @@ import { ProjectOverview } from "@/app/hub/_components/project-overview";
 import { getCurrentUser } from "@/lib/get-current-user";
 import { getInitiativeOptions, getProjectSummaries } from "@/lib/hub";
 
+export const metadata = { title: "Projects" };
+
 export default async function HubPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/auth/sign-in");

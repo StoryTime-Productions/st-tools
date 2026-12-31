@@ -33,9 +33,11 @@ import { formatDeadline, HANGOUT_STATUS_LABEL } from "@/lib/hub-format";
 import { buildCommuteMap, toMapCar, toMapTransit } from "@/lib/commute-map";
 import { scheduleStops, timeText } from "@/lib/itinerary";
 import { ridersFor, whoCame } from "@/lib/who-came";
-import { getStopWeather } from "@/lib/weather";
+import { getStopWeather, mergeWarnings } from "@/lib/weather";
 
 const isPast = (date: Date) => date.getTime() < Date.now();
+
+export const metadata = { title: "Hangout" };
 
 export default async function HangoutPage({ params }: { params: Promise<{ hangoutId: string }> }) {
   const user = await getCurrentUser();
@@ -86,9 +88,9 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
           }))
         )
       : [];
-  const warnings = [
-    ...new Set(weather.flatMap((stop) => (stop.status === "ok" ? stop.warnings : []))),
-  ];
+  const warnings = mergeWarnings(
+    weather.flatMap((stop) => (stop.status === "ok" ? stop.warnings : []))
+  );
   const allShares = hangout.costs.flatMap((cost) => cost.shares);
   const toConfirm = allShares.filter((share) => share.status === "SENT").length;
   const unpaidText =
@@ -265,6 +267,20 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
           ) : null}
           <BucketLink item={bucketItem} />
         </div>
+      ) : null}
+
+      {ended &&
+      !collecting &&
+      !hasDates &&
+      !showCosts &&
+      !showItinerary &&
+      !showCame &&
+      !(scheduled && showCommute) ? (
+        <Card className="border-border/70 bg-background/85 rounded-3xl shadow-none">
+          <CardContent className="text-muted-foreground py-10 text-center text-sm">
+            <p>Nothing was recorded for this hangout.</p>
+          </CardContent>
+        </Card>
       ) : null}
 
       {ended ? costsCard : null}

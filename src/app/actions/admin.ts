@@ -5,7 +5,7 @@ import { z } from "zod";
 import { Role } from "@prisma/client";
 import { getCurrentUser } from "@/lib/get-current-user";
 import { prisma } from "@/lib/prisma";
-import { locateAddress } from "@/lib/tomtom";
+import { pickedHome } from "@/lib/tomtom";
 
 export type AdminActionResult = { error: string } | { success: true };
 
@@ -75,10 +75,7 @@ export async function updateMemberAction(
   if (!member) return { error: "That member no longer exists." };
 
   // null means the address did not change, so its map position is left alone
-  const home =
-    position && homeAddress && homeAddress !== member.homeAddress
-      ? { address: homeAddress, lat: position.lat, lon: position.lon }
-      : await locateAddress(homeAddress || null, member.homeAddress);
+  const home = pickedHome(homeAddress, member.homeAddress, position);
   if (home && "error" in home) return { error: home.error! };
 
   try {

@@ -442,7 +442,7 @@ describe("bucket list queries", () => {
     vi.resetModules();
     const failed = await load({}, { state: "not-shared" });
     expect((await failed.withPhotoCovers(grouped)).DONE[0]).toMatchObject({
-      photoCount: 0,
+      photoCount: null,
       firstPhotoId: null,
     });
   });

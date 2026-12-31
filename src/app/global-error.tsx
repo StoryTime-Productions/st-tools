@@ -1,22 +1,27 @@
 "use client";
 
 import { useEffect } from "react";
+import { Button } from "@/components/ui/button";
 import { reportClientError } from "@/lib/report-client-error";
+import "./globals.css";
 
 /** Last resort: replaces the whole page when the root layout itself fails, so it brings its own <html>. */
-export default function GlobalError({ error, reset }: { error: Error; reset: () => void }) {
+export default function GlobalError({ error }: { error: Error }) {
   useEffect(() => {
     reportClientError(error);
   }, [error]);
 
   return (
     <html lang="en">
-      <body style={{ fontFamily: "system-ui", textAlign: "center", padding: "4rem 1.5rem" }}>
-        <h2>Something went wrong</h2>
-        <p>Try again in a moment.</p>
-        <button type="button" onClick={reset}>
-          Try again
-        </button>
+      <body className="antialiased">
+        <title>Something went wrong</title>
+        <main role="alert" className="flex flex-col items-center gap-4 px-6 py-16 text-center">
+          <h1 className="text-xl font-semibold tracking-tight">Something went wrong</h1>
+          <p className="text-muted-foreground text-sm leading-6">Try again in a moment.</p>
+          <Button type="button" className="max-md:h-11" onClick={() => window.location.reload()}>
+            Try again
+          </Button>
+        </main>
       </body>
     </html>
   );

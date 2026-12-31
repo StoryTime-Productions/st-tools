@@ -669,7 +669,7 @@ function CardDetailSheetBody({
         </Button>
         <div className="flex gap-2 sm:justify-end">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            Close
+            Cancel
           </Button>
           <Button
             type="button"
@@ -719,9 +719,7 @@ export function CardDetailSheet({
       >
         <SheetHeader>
           <SheetTitle>{card?.title ?? "Card details"}</SheetTitle>
-          <SheetDescription>
-            Update task details, tags, assignee, due date, checklist, and comments.
-          </SheetDescription>
+          <SheetDescription className="sr-only">Edit the card&apos;s details.</SheetDescription>
         </SheetHeader>
 
         {card ? (

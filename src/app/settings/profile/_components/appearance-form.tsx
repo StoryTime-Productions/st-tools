@@ -197,7 +197,7 @@ function ColorField({
             ? "Enter a hex color like #1a73e8, or use the default."
             : warning
               ? `This color is hard to see on the ${warning} theme.`
-              : "Empty uses the theme default."}
+              : null}
         </span>
       </p>
     </div>
@@ -633,9 +633,7 @@ export function AppearanceForm({
                 accept="image/jpeg,image/png,image/webp,image/gif"
                 onChange={handleBackgroundImageChange}
               />
-              <p className="text-muted-foreground text-xs">
-                Upload JPG, PNG, WEBP, or GIF. Image mode supports opacity from 0 to 100.
-              </p>
+              <p className="text-muted-foreground text-xs">JPG, PNG, WEBP or GIF.</p>
             </div>
 
             {visibleBackgroundImageUrl ? (
@@ -665,9 +663,7 @@ export function AppearanceForm({
                 </Button>
               </div>
             ) : (
-              <p className="text-muted-foreground text-xs">
-                No image selected yet. Upload an image to use image background mode.
-              </p>
+              <p className="text-muted-foreground text-xs">No image selected yet.</p>
             )}
 
             <div className="space-y-2">

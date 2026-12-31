@@ -214,9 +214,9 @@ describe("ItemModal", () => {
       render(<ItemModal viewer={member} item={idea} timeline={[]} />);
       const pencil = screen.getByRole("button", { name: "Edit" });
       await userEvent.click(pencil);
-      await screen.findByRole("dialog", { name: "Edit" });
+      await screen.findByRole("dialog", { name: "Edit item" });
       await userEvent.keyboard("{Escape}");
-      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit" })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit item" })).toBeNull());
       await waitFor(() => expect(pencil).toHaveFocus());
     });
 
