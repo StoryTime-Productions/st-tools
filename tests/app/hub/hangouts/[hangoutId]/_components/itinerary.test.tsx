@@ -76,18 +76,28 @@ describe("Itinerary", () => {
     render(<Itinerary hangoutId="h1" startSlot="2026-10-03T19:30" stops={STOPS} canEdit={false} />);
 
     const items = screen.getAllByRole("listitem");
-    expect(items[0]).toHaveTextContent("7:30 PM Drive downtown");
-    expect(items[0]).toHaveTextContent("Commute30 min");
-    expect(items[1]).toHaveTextContent("8:00 PM Dinner");
+    expect(items[0]).toHaveTextContent("7:30 PM");
+    expect(items[0]).toHaveTextContent("Drive downtown");
+    expect(items[0]).toHaveTextContent("Commute · 30 min");
+    expect(items[0]).toHaveTextContent("Ends 8:00 PM");
+    expect(items[1]).toHaveTextContent("8:00 PM");
+    expect(items[1]).toHaveTextContent("Dinner");
     expect(items[1]).toHaveTextContent("Bring: ID · $25.00 cash each");
     expect(items[1]).toHaveTextContent("Booked under Nirav");
     expect(items[1]).not.toHaveTextContent("not located");
-    expect(items[2]).toHaveTextContent("8:30 PM Board game cafe");
+    expect(items[2]).toHaveTextContent("8:30 PM");
+    expect(items[2]).toHaveTextContent("Board game cafe");
     expect(items[2]).toHaveTextContent("3 h · arrive-by");
     expect(items[2]).toHaveTextContent("Running 1 h late");
     expect(items[2]).toHaveTextContent("12 Elm St · not located on the map");
-    expect(screen.getByText("Ends 11:30 PM")).toBeInTheDocument();
+    expect(items[2]).toHaveTextContent("Ends 11:30 PM");
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    const directions = screen.getByRole("link", { name: "Directions to Board game cafe" });
+    expect(directions).toHaveAttribute(
+      "href",
+      "https://www.google.com/maps/dir/?api=1&destination=12%20Elm%20St"
+    );
+    expect(directions).toHaveAttribute("target", "_blank");
   });
 
   it("shows offsets and day numbers before lock-in, weekdays for later days after", () => {
@@ -99,9 +109,9 @@ describe("Itinerary", () => {
         canEdit={false}
       />
     );
-    expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("+0:00 Drive downtown");
+    expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("+0:00");
     expect(screen.getAllByRole("listitem")[1]).toHaveTextContent("Day 2, 1:00 AM");
-    expect(screen.getByText("Ends Day 2, 2:15 AM")).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")[1]).toHaveTextContent("Ends Day 2, 2:15 AM");
 
     rerender(
       <Itinerary
@@ -111,10 +121,17 @@ describe("Itinerary", () => {
         canEdit={false}
       />
     );
-    expect(screen.getByText("Ends Sun 2:15 AM")).toBeInTheDocument();
+    expect(screen.getByRole("listitem")).toHaveTextContent("Ends Sun 2:15 AM");
 
     rerender(<Itinerary hangoutId="h1" startSlot={null} stops={[]} canEdit={false} />);
     expect(screen.getByText("No stops yet.")).toBeInTheDocument();
+  });
+
+  it("hides the move buttons when there is only one stop", () => {
+    render(<Itinerary hangoutId="h1" startSlot={null} stops={[stop({})]} canEdit />);
+
+    expect(screen.queryByRole("button", { name: /^Move / })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit Drive downtown" })).toBeInTheDocument();
   });
 
   it("reorders and deletes stops for admins", async () => {

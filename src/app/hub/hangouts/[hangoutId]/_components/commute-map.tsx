@@ -109,15 +109,6 @@ export function CommuteMap({
   const transitLegible = [
     ...new Map(data.transit.filter((r) => r.legs.length > 0).map((r) => [r.userId, r])).values(),
   ];
-  // the caption only mentions rings when this view draws one
-  const ringed = data.cars.some(
-    (car) =>
-      (!shown || shown === car.id) &&
-      car.lines.some(
-        (line, i) =>
-          (car.trips[i] === "back" ? "home" : "there") === active && !atStop(data.markers, line[0])
-      )
-  );
   const showTransitCredit = transitNow.some((rider) => rider.legs.some((leg) => !leg.walk));
 
   useEffect(() => {
@@ -448,14 +439,6 @@ export function CommuteMap({
             </li>
           ))}
         </ul>
-      ) : null}
-      {data.cars.some((car) => !car.dashed && car.lines.length > 0) ||
-      transitNow.some((rider) => rider.legs.some((leg) => !leg.walk)) ||
-      (data.between && !data.between.dashed) ? (
-        <p className="text-muted-foreground text-xs">
-          Arrows show the direction of travel.
-          {ringed && " A ring marks where a car starts."}
-        </p>
       ) : null}
       {active === "between" && data.between && !data.between.dashed ? (
         <ul className="text-sm">

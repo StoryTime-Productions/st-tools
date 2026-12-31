@@ -204,7 +204,6 @@ describe("CommuteMap", () => {
     const html = leaflet.divIcon.mock.calls.map(([o]) => String((o as { html: string }).html));
     expect(html.some((h) => h.includes("size-4"))).toBe(false);
     expect(leaflet.instance.createPane).toHaveBeenCalledWith("arrows");
-    expect(screen.queryByText(/A ring marks/)).toBeNull();
   });
 
   it("makes each car line a keyboard tab stop that opens its tooltip on focus", async () => {
@@ -229,7 +228,6 @@ describe("CommuteMap", () => {
     render(<CommuteMap data={DATA} hasKey />);
     expect(screen.getByText("Alice's car")).toBeTruthy();
     expect(screen.getByText("Cara's car")).toBeTruthy();
-    expect(screen.getByText(/arrows show the direction/i)).toBeTruthy();
     expect(screen.getByText("© TomTom")).toBeTruthy();
     expect(screen.getByText("Not on map: Mystery")).toBeTruthy();
   });
@@ -495,11 +493,10 @@ describe("CommuteMap", () => {
         "href",
         "https://www.donneesquebec.ca/licence/#cc-by"
       );
-      expect(screen.getByText(/Arrows show the direction of travel/)).toBeTruthy();
       expect(screen.queryByRole("link", { name: "STM" })).toBeNull();
     });
 
-    it("credits nothing and shows no arrows note for a walk-only route", async () => {
+    it("credits nothing for a walk-only route", async () => {
       const walkOnly: MapData = {
         ...drawn,
         transit: [{ ...drawn.transit[0], legs: [WALK] }],
@@ -507,7 +504,6 @@ describe("CommuteMap", () => {
       render(<CommuteMap data={walkOnly} hasKey />);
       await waitFor(() => expect(leaflet.instance.fitBounds).toHaveBeenCalled());
       expect(screen.queryByText(/Transit data/)).toBeNull();
-      expect(screen.queryByText(/Arrows show/)).toBeNull();
     });
   });
 
