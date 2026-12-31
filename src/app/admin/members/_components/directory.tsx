@@ -2,17 +2,10 @@ import type { User } from "@prisma/client";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { prisma } from "@/lib/prisma";
-import { getDiscordMembers, type DiscordLookup } from "@/lib/discord-members";
+import { getDiscordMembers } from "@/lib/discord-members";
+import { DiscordAccount, initials } from "@/components/discord-account";
 import { EditMember } from "./edit-member";
 import { RoleSelect } from "./role-select";
-
-function initials(name: string | null, email: string): string {
-  return (name ?? email)
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join("");
-}
 
 const birthdayText = ({ month, day }: { month: number; day: number }) =>
   new Date(Date.UTC(2000, month - 1, day)).toLocaleDateString("en-US", {
@@ -20,40 +13,6 @@ const birthdayText = ({ month, day }: { month: number; day: number }) =>
     day: "numeric",
     timeZone: "UTC",
   });
-
-function DiscordAccount({ id, lookup }: { id: string | null; lookup: DiscordLookup }) {
-  if (!id) return <p className="text-muted-foreground">Discord not connected</p>;
-  const account = lookup.get(id);
-  if (account === "absent")
-    return <p className="text-muted-foreground">Discord connected, not in the server</p>;
-  if (!account) return <p className="text-muted-foreground">Discord details couldn&apos;t load</p>;
-  return (
-    <div className="flex min-w-0 items-start gap-2">
-      <Avatar className="size-9">
-        <AvatarImage src={account.avatarUrl} alt={`${account.name} on Discord`} />
-        <AvatarFallback>{initials(account.name, account.username)}</AvatarFallback>
-      </Avatar>
-      <div className="min-w-0 space-y-1">
-        <p className="break-words">
-          {account.name} <span className="text-muted-foreground">@{account.username}</span>
-        </p>
-        {account.role ? (
-          <div className="space-y-1">
-            <span className="sr-only">Discord role: </span>
-            <Badge
-              variant="secondary"
-              className="max-w-full shrink text-left break-words whitespace-normal"
-            >
-              {account.role}
-            </Badge>
-          </div>
-        ) : (
-          <p className="text-muted-foreground text-xs">No server roles</p>
-        )}
-      </div>
-    </div>
-  );
-}
 
 /** Everyone's account: who they are here and on Discord. */
 export async function Directory({
@@ -91,7 +50,9 @@ export async function Directory({
                   {user.name ?? "No name"}
                   {user.id === currentUserId ? <Badge variant="outline">You</Badge> : null}
                 </p>
-                <p className="text-muted-foreground text-xs break-all">{user.email}</p>
+                <p className="text-muted-foreground truncate text-xs" title={user.email}>
+                  {user.email}
+                </p>
               </div>
             </div>
             <DiscordAccount id={user.discordId} lookup={lookup} />

@@ -235,7 +235,7 @@ describe("BucketItemDialog (edit)", () => {
     const onOpenChange = vi.fn();
     render(<BucketItemDialog item={existing()} open onOpenChange={onOpenChange} />);
 
-    expect(screen.getByRole("heading", { name: "Edit" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Edit item" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Add an item" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Title")).toHaveValue("Camping");
     expect(screen.getByLabelText("Description (optional)")).toHaveValue("Bring snacks");

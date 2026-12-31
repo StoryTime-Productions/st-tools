@@ -257,7 +257,7 @@ export function Carpools({
                                     size="icon"
                                     variant="ghost"
                                     className="size-6 max-sm:size-11"
-                                    aria-label={`Remove ${rider.name} from ${title.toLowerCase()}`}
+                                    aria-label={`Remove ${rider.name}'s ${title === "Pick up" ? "pick-up" : "drop-off"}`}
                                     disabled={isPending}
                                     onClick={() =>
                                       run(
@@ -345,6 +345,7 @@ export function Carpools({
                         const ok = await confirm("Its riders will need another car.", {
                           title: `Remove ${car.driver.name}'s car?`,
                           confirmLabel: "Remove",
+                          destructive: true,
                         });
                         if (ok) run(() => removeCarAction(car.id), "Car removed");
                       }}
@@ -526,7 +527,7 @@ function AddPassenger({
         <Button size="sm" variant="outline" className="max-sm:h-11" disabled>
           <Plus /> Add {noun}
         </Button>
-        <p className="text-muted-foreground text-xs">Full: no seat left to add to {lower}.</p>
+        <p className="text-muted-foreground text-xs">Car is full.</p>
       </div>
     );
   if (!open)
@@ -567,7 +568,7 @@ function AddPassenger({
         if (!point) return;
         run(
           () => assignPassengerAction(carId, person, direction, point),
-          `Added to ${lower}`,
+          "Rider added",
           () => {
             setPickedPerson("");
             setAddress("");

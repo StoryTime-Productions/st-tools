@@ -378,7 +378,7 @@ describe("hub pages", () => {
     expect(screen.queryByTestId("admin-controls")).not.toBeInTheDocument();
     expect(screen.getByTestId("project-boards")).toHaveTextContent("member");
     expect(lib.getProjectWork).toHaveBeenCalledWith("p1", member);
-    expect(screen.getByText(/Members of this project/)).toBeInTheDocument();
+    expect(screen.getByText("No participants yet.")).toBeInTheDocument();
     expect(screen.getByText(/No unassigned cards\./)).toBeInTheDocument();
 
     lib.getProjectDetail.mockResolvedValueOnce(null);
@@ -408,8 +408,8 @@ describe("hub pages", () => {
 
     expect(screen.getByTestId("admin-controls")).toHaveTextContent("web");
     expect(screen.getByText("No initiative")).toBeInTheDocument();
-    expect(screen.getByText("No phases yet. Add them from Edit project.")).toBeInTheDocument();
-    expect(screen.getByText("No links yet. Add them from Edit project.")).toBeInTheDocument();
+    expect(screen.getByText("No phases yet.")).toBeInTheDocument();
+    expect(screen.getByText("No links yet.")).toBeInTheDocument();
     expect(screen.getByTestId("project-boards")).toHaveTextContent("admin");
   });
 

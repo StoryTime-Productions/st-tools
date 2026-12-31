@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -267,7 +268,7 @@ export function BucketItemDialog({
       >
         <DialogHeader>
           <DialogTitle>
-            {!item ? "Add to Touching Grass" : hasHangout ? "Edit hangout" : "Edit"}
+            {!item ? "Add to Touching Grass" : hasHangout ? "Edit hangout" : "Edit item"}
           </DialogTitle>
           <DialogDescription>
             {!item
@@ -278,7 +279,7 @@ export function BucketItemDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} noValidate className="space-y-5">
+        <form onSubmit={handleSubmit} noValidate className="min-w-0 space-y-5">
           <div className="space-y-2">
             <Label htmlFor={`${ids}-title`}>Title</Label>
             <Input
@@ -421,14 +422,14 @@ export function BucketItemDialog({
             {tags.length > 0 ? (
               <ul className="flex flex-wrap gap-2" aria-label="Tags on this item">
                 {tags.map((name) => (
-                  <li key={name}>
+                  <li key={name} className="max-w-full">
                     <Button
                       type="button"
                       size="sm"
                       variant="secondary"
                       aria-label={`Remove tag ${name}`}
                       onClick={() => removeTag(name)}
-                      className="rounded-full"
+                      className="h-auto min-h-8 max-w-full rounded-full text-left break-all whitespace-normal"
                     >
                       {name}
                       <X aria-hidden="true" className="size-3.5" />
@@ -446,8 +447,7 @@ export function BucketItemDialog({
                   Members who came ({came.size})
                 </legend>
                 <p className="text-muted-foreground text-xs">
-                  Anyone you leave unticked is recorded as not there. Add how someone got there and
-                  back under their name.
+                  Unticked people are recorded as not there.
                 </p>
                 <ul className="divide-y rounded-lg border">
                   {(members ?? []).map((member) => {
@@ -564,10 +564,12 @@ export function BucketItemDialog({
             </p>
           ) : null}
 
-          <DialogFooter
-            showCloseButton
-            className="bg-background sticky -bottom-6 -mx-6 -mb-6 border-t px-6 py-3 max-sm:flex-row max-sm:pb-[4.5rem] max-sm:[&>button]:flex-1"
-          >
+          <DialogFooter className="bg-background sticky -bottom-6 -mx-6 -mb-6 border-t px-6 py-3 max-sm:flex-row max-sm:[&>button]:flex-1">
+            <DialogClose asChild>
+              <Button type="button" variant="outline">
+                Cancel
+              </Button>
+            </DialogClose>
             <Button type="submit" disabled={isPending || title.trim().length === 0}>
               {isPending ? "Saving..." : item ? "Save changes" : "Add item"}
             </Button>

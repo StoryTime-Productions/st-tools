@@ -2,6 +2,8 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/get-current-user";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { DiscordAccount } from "@/components/discord-account";
+import { getDiscordMembers } from "@/lib/discord-members";
 import { ProfileForm } from "./_components/profile-form";
 import { AvatarForm } from "./_components/avatar-form";
 import { AppearanceForm } from "./_components/appearance-form";
@@ -14,6 +16,9 @@ export const metadata = { title: "Profile – Settings" };
 export default async function ProfileSettingsPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/auth/sign-in");
+  const discord = user.discordId ? await getDiscordMembers([user.discordId]) : null;
+
+  const account = user.discordId ? discord?.get(user.discordId) : undefined;
 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
@@ -54,8 +59,13 @@ export default async function ProfileSettingsPage() {
           <CardHeader>
             <CardTitle className="text-base">Discord</CardTitle>
           </CardHeader>
-          <CardContent>
-            <DiscordLink connected={Boolean(user.discordId)} />
+          <CardContent className="text-sm">
+            <DiscordLink
+              connected={Boolean(user.discordId)}
+              status={!account ? "unknown" : account === "absent" ? "not-in-server" : "in-server"}
+            >
+              {discord ? <DiscordAccount id={user.discordId} lookup={discord} /> : null}
+            </DiscordLink>
           </CardContent>
         </Card>
 

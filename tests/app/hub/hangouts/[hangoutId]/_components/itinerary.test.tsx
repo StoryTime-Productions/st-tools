@@ -99,7 +99,7 @@ describe("Itinerary", () => {
         canEdit={false}
       />
     );
-    expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("+0:00 Drive downtown");
+    expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("Start Drive downtown");
     expect(screen.getAllByRole("listitem")[1]).toHaveTextContent("Day 2, 1:00 AM");
     expect(screen.getByText("Ends Day 2, 2:15 AM")).toBeInTheDocument();
 
@@ -292,7 +292,7 @@ describe("Itinerary", () => {
     );
 
     const items = screen.getAllByRole("listitem");
-    expect(items[0]).toHaveTextContent("Snow, -2°C · 80% precipitationSnow, 80% precipitation");
+    expect(items[0]).toHaveTextContent("Snow, -2°C · 80% precipitation");
     expect(items[1]).toHaveTextContent("Partly cloudy, 11°C · 5% precipitation");
     expect(items[1]).not.toHaveTextContent("precipitationSnow");
     expect(items[2]).toHaveTextContent("No forecast (stop not on the map)");

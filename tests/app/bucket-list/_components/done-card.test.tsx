@@ -126,7 +126,9 @@ describe("DoneCard", () => {
       const { container, unmount } = render(<DoneCard item={item(over)} href={null} />);
       expect(container.querySelector(".h-12")).toBeInTheDocument();
       expect(container.querySelector("img")).not.toBeInTheDocument();
-      expect(screen.queryByText(/photo/)).not.toBeInTheDocument();
+      expect(screen.queryByText("No photos yet") !== null).toBe(
+        over.photoCount === 0 || over.driveFolderId === null
+      );
       unmount();
     }
   });

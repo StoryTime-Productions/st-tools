@@ -329,7 +329,7 @@ function CardFace({
   const content = (
     <>
       <div className="space-y-2">
-        <p className="line-clamp-2 text-sm leading-5 font-medium">{card.title}</p>
+        <p className="line-clamp-2 text-sm leading-5 font-medium break-words">{card.title}</p>
         {card.description ? (
           <p className="text-muted-foreground line-clamp-2 text-xs leading-5">{card.description}</p>
         ) : null}
@@ -1246,7 +1246,7 @@ export function BoardView({ board, initialCardId }: BoardViewProps) {
                 <SheetTitle>Members</SheetTitle>
                 <SheetDescription>
                   {showInviteControls
-                    ? "People with access to this board. Invite a teammate or remove someone."
+                    ? "Invite a teammate or remove someone."
                     : "People with access to this board."}
                 </SheetDescription>
               </SheetHeader>
@@ -1286,11 +1286,6 @@ export function BoardView({ board, initialCardId }: BoardViewProps) {
                       <UserPlus className="size-4" />
                       Invite
                     </Button>
-                    {!inviteMemberId ? (
-                      <p className="text-muted-foreground text-xs">
-                        Pick a teammate to enable Invite.
-                      </p>
-                    ) : null}
                   </div>
                 ) : null}
 

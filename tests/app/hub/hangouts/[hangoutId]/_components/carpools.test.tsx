@@ -225,14 +225,14 @@ describe("Carpools", () => {
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole("button", { name: "Remove Bob from pick up" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Bob's pick-up" }));
     await waitFor(() =>
       expect(actionMocks.unassignPassengerAction).toHaveBeenCalledWith("car1", "b", "PICKUP")
     );
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Remove Bob from drop off" })).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Remove Bob's drop-off" })).toBeEnabled()
     );
-    fireEvent.click(screen.getByRole("button", { name: "Remove Bob from drop off" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Bob's drop-off" }));
     await waitFor(() =>
       expect(actionMocks.unassignPassengerAction).toHaveBeenCalledWith("car1", "b", "DROPOFF")
     );
@@ -252,7 +252,7 @@ describe("Carpools", () => {
   it("gives admins the driver controls", () => {
     renderCarpools([CAR], viewer("z", { isAdmin: true }));
     expect(screen.getByRole("button", { name: "Edit Alice's car" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Remove Bob from pick up" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove Bob's pick-up" })).toBeInTheDocument();
   });
 
   it("shows routed times on the car and each rider, or why there are none", () => {
@@ -415,7 +415,7 @@ describe("Carpools", () => {
       const form = screen.getByRole("form", { name: "Add to pick up" });
       fireEvent.click(within(form).getByRole("button", { name: "Add" }));
 
-      await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith("Added to pick up"));
+      await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith("Rider added"));
       await waitFor(() =>
         expect(screen.queryByRole("form", { name: "Add to pick up" })).not.toBeInTheDocument()
       );
@@ -503,7 +503,7 @@ describe("Carpools", () => {
       };
       render_([full]);
 
-      expect(screen.getByText("Full: no seat left to add to pick up.")).toBeInTheDocument();
+      expect(screen.getByText("Car is full.")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Add pick-up" })).toBeDisabled();
       expect(screen.queryByRole("form", { name: "Add to pick up" })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Add drop-off" })).toBeEnabled();

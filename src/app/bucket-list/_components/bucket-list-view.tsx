@@ -23,7 +23,7 @@ export interface BucketViewer {
 const EMPTY_COPY: Record<BucketStatus, { title: string; hint: string }> = {
   TODO: {
     title: "Nothing to do yet",
-    hint: "Add the first idea with the button above. An admin plans these into hangouts.",
+    hint: "An admin plans these into hangouts.",
   },
   IN_PLAN: { title: "Nothing in plan", hint: "Items being planned as a hangout show up here." },
   DONE: { title: "Nothing done yet", hint: "Items land here once their hangout has happened." },
@@ -119,11 +119,8 @@ export function BucketListView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h1 className="text-xl font-semibold tracking-tight">Touching Grass</h1>
-          <p className="text-muted-foreground text-sm">Things the group wants to do.</p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-muted-foreground text-sm">Things the group wants to do.</p>
         <div className="flex gap-2 max-sm:w-full max-sm:[&>button]:h-11 max-sm:[&>button]:flex-1">
           {viewer.role === "ADMIN" && grouped.TODO.length > 0 ? (
             <HangoutDialog
@@ -150,9 +147,6 @@ export function BucketListView({
             </div>
             <div className="space-y-2">
               <h2 className="text-xl font-semibold tracking-tight">The list is empty</h2>
-              <p className="text-muted-foreground max-w-md text-sm leading-6">
-                Use Add an item for the first thing the group has always wanted to do.
-              </p>
             </div>
           </CardContent>
         </Card>

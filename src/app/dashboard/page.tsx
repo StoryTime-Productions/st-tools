@@ -70,6 +70,8 @@ async function loadCountdowns(userId: string, isAdmin: boolean) {
   }
 }
 
+export const metadata = { title: "Overview" };
+
 export default async function DashboardPage() {
   const user = await getCurrentUser();
 

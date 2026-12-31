@@ -12,7 +12,7 @@ export default function BoardNotFound() {
         This board doesn&apos;t exist or you don&apos;t have access
       </h2>
       <p className="text-muted-foreground max-w-md text-sm leading-6">
-        Ask the board owner to add you, or go back to the boards you can open.
+        Ask the board owner to add you.
       </p>
       <Button asChild>
         <Link href="/boards">Back to boards</Link>

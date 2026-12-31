@@ -6,7 +6,7 @@ import { suggestAddressesAction } from "@/app/actions/profile";
 import { Command, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import type { GeocodedAddress } from "@/lib/tomtom";
 
-/** A text field that offers real addresses as it is typed; free text is still allowed. */
+/** A text field that offers real addresses as it is typed. */
 export function AddressField({
   label,
   value,
@@ -96,7 +96,7 @@ export function AddressField({
               close();
               setNoMatch(false);
             }}
-            className="text-base md:text-sm"
+            className="text-base max-md:h-11 md:text-sm"
             onKeyDown={(event) => {
               // Home and End belong to the text cursor, not the list
               if (event.key === "Home" || event.key === "End") event.stopPropagation();
@@ -130,7 +130,7 @@ export function AddressField({
       </Command>
       <p role="status" className={noMatch ? "text-muted-foreground text-xs" : "sr-only"}>
         {noMatch
-          ? "No matches. You can still save what you typed."
+          ? "No suggestions. Pick one to save; try again later if none appear."
           : open
             ? `${suggestions.length} address suggestions`
             : ""}

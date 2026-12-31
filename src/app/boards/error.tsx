@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect } from "react";
+import { startTransition, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { reportClientError } from "@/lib/report-client-error";
 
 export default function BoardsError({ error, reset }: { error: Error; reset: () => void }) {
+  const router = useRouter();
+
   useEffect(() => {
     reportClientError(error);
   }, [error]);
@@ -19,7 +22,16 @@ export default function BoardsError({ error, reset }: { error: Error; reset: () 
       <p className="text-muted-foreground max-w-md text-sm leading-6">
         Something went wrong on our side. Try again in a moment.
       </p>
-      <Button type="button" onClick={reset}>
+      <Button
+        type="button"
+        // the page failed on the server: fetch it again, then drop the error
+        onClick={() =>
+          startTransition(() => {
+            router.refresh();
+            reset();
+          })
+        }
+      >
         Try again
       </Button>
     </div>

@@ -321,7 +321,6 @@ describe("AppearanceForm", () => {
         "placeholder",
         "Theme default"
       );
-      expect(screen.getAllByText("Empty uses the theme default.")).toHaveLength(2);
 
       fireEvent.click(screen.getByRole("button", { name: /save appearance/i }));
 

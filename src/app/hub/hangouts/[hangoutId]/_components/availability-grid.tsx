@@ -302,7 +302,7 @@ export function AvailabilityGrid({
   const cellClass = (row: number) =>
     cn(
       freeTone,
-      "focus-visible:ring-ring h-4 border-l border-t focus-visible:ring-2 focus-visible:outline-none",
+      "focus-visible:ring-ring h-6 border-l border-t focus-visible:ring-2 focus-visible:outline-none",
       row % 4 === 0 ? "border-t-border" : "border-t-border/30"
     );
 
@@ -478,10 +478,10 @@ export function AvailabilityGrid({
             <p className="text-muted-foreground text-xs">
               {people.length === 0
                 ? "No one has filled this in yet."
-                : `Darker = more of the ${people.length} ${people.length === 1 ? "person" : "people"} who filled in are free.`}
+                : "Darker means more people free."}
             </p>
             <p className="text-muted-foreground text-xs lg:hidden">
-              Tap a slot to see who is free. Press and hold, then drag, to check a range.
+              Tap a slot for names, or hold and drag for a range.
             </p>
             <p
               className={cn(
@@ -569,8 +569,7 @@ export function AvailabilityGrid({
             </>
           ) : (
             <p className="text-muted-foreground pr-16 lg:pr-0">
-              Hover or tap a slot, or drag across slots (press and hold first on touch), to see who
-              is free.
+              Tap or drag across slots to see who is free.
             </p>
           )}
         </aside>

@@ -206,7 +206,7 @@ export async function getBucketList(viewerId?: string) {
 
 /**
  * Looks in each Done item's Drive folder so the card knows its cover and photo count before it
- * paints, and never changes height afterwards. A folder that cannot be read counts as no photos.
+ * paints, and never changes height afterwards. A folder that cannot be read leaves the count unknown.
  */
 export async function withPhotoCovers(
   grouped: Record<BucketStatus, BucketItemView[]>
@@ -215,7 +215,8 @@ export async function withPhotoCovers(
     grouped.DONE.map(async (item) => {
       if (!item.driveFolderId) return item;
       const result = await listFolderPhotos(item.driveFolderId);
-      const photos = result.state === "ok" ? result.photos : [];
+      if (result.state !== "ok") return item;
+      const { photos } = result;
       return { ...item, photoCount: photos.length, firstPhotoId: photos[0]?.id ?? null };
     })
   );

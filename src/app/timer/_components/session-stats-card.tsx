@@ -35,9 +35,7 @@ export function SessionStatsCard({ stats }: SessionStatsCardProps) {
         </dl>
 
         {stats.totalCount === 0 ? (
-          <p className="text-muted-foreground text-sm">
-            No sessions yet. Start a focus session to see your week here.
-          </p>
+          <p className="text-muted-foreground text-sm">No sessions yet.</p>
         ) : (
           <div
             role="img"

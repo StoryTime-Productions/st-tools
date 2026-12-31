@@ -35,13 +35,14 @@ describe("GlobalError", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const fetchMock = vi.fn().mockResolvedValue({});
     vi.stubGlobal("fetch", fetchMock);
-    const reset = vi.fn();
-    render(<GlobalError error={new Error("root failed")} reset={reset} />, {
+    const reload = vi.fn();
+    vi.stubGlobal("location", { ...window.location, reload });
+    render(<GlobalError error={new Error("root failed")} />, {
       container: document.body.appendChild(document.createElement("div")),
     });
 
     expect(fetchMock).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(reset).toHaveBeenCalled();
+    expect(reload).toHaveBeenCalled();
   });
 });

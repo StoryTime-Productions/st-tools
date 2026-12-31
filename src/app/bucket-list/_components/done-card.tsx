@@ -2,7 +2,8 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { MapPin } from "lucide-react";
+import { LinkPending } from "@/components/link-pending";
+import { ImageOff, MapPin } from "lucide-react";
 import { ProjectCover } from "@/app/hub/_components/project-cover";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -28,7 +29,22 @@ function Cover({ item }: { item: BucketItemView }) {
   const count = item.photoCount ?? 0;
   // the server already looked in the folder, so this is the final height from the first paint
   if (!cover || count === 0 || broken) {
-    return <div aria-hidden="true" className="bg-muted h-12 rounded-t-3xl" />;
+    return (
+      <div
+        aria-hidden="true"
+        className="bg-muted text-foreground/70 flex h-12 items-center justify-center gap-1.5 rounded-t-3xl text-xs"
+      >
+        {/* said only when the folder was read and is empty, not when it couldn't be */}
+        {item.photoCount === 0 || !item.driveFolderId ? (
+          <>
+            <ImageOff aria-hidden="true" className="size-3.5" />
+            No photos yet
+          </>
+        ) : item.photoCount === null ? (
+          "Photos unavailable"
+        ) : null}
+      </div>
+    );
   }
   return (
     <div className="bg-muted relative aspect-[2/1] overflow-hidden rounded-t-3xl sm:aspect-video">
@@ -79,7 +95,7 @@ function AvatarStack({ item }: { item: BucketItemView }) {
       {more > 0 ? (
         <span
           aria-hidden="true"
-          className="bg-muted text-muted-foreground ring-card z-10 flex size-7 items-center justify-center rounded-full border text-[10px] font-medium ring-2"
+          className="bg-muted text-foreground ring-card z-10 flex size-7 items-center justify-center rounded-full border text-[10px] font-medium ring-2"
         >
           +{more}
         </span>
@@ -130,6 +146,7 @@ export function DoneCard({
               className="after:absolute after:inset-0 after:rounded-3xl focus:outline-none"
             >
               {title}
+              <LinkPending />
             </Link>
           ) : (
             title

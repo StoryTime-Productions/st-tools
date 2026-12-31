@@ -11,9 +11,14 @@ async function loadProfileSettingsPageModule() {
   const appearanceForm = vi.fn(() => <div data-testid="appearance-form" />);
   const pomodoroPreferencesForm = vi.fn(() => <div data-testid="pomodoro-preferences-form" />);
   const homeAddressForm = vi.fn(() => <div data-testid="home-address-form" />);
-  const discordLink = vi.fn(({ connected }: { connected: boolean }) => (
-    <div data-testid="discord-link">{connected ? "connected" : "not connected"}</div>
-  ));
+  const discordLink = vi.fn(
+    ({ connected, children }: { connected: boolean; children?: React.ReactNode }) => (
+      <div data-testid="discord-link">
+        {connected ? "connected" : "not connected"}
+        {children}
+      </div>
+    )
+  );
   vi.doMock("@/app/settings/profile/_components/discord-link", () => ({
     DiscordLink: discordLink,
   }));
@@ -22,6 +27,11 @@ async function loadProfileSettingsPageModule() {
     HomeAddressForm: homeAddressForm,
   }));
   vi.doMock("next/navigation", () => ({ redirect }));
+  vi.doMock("@/lib/discord-members", () => ({
+    getDiscordMembers: vi.fn(
+      async () => new Map([["123", { name: "Sam", username: "sam.tag", avatarUrl: "" }]])
+    ),
+  }));
   vi.doMock("@/lib/get-current-user", () => ({ getCurrentUser }));
   vi.doMock("@/app/settings/profile/_components/avatar-form", () => ({ AvatarForm: avatarForm }));
   vi.doMock("@/app/settings/profile/_components/profile-form", () => ({
@@ -102,6 +112,7 @@ describe("ProfileSettingsPage", () => {
 
     expect(screen.getByText("Profile settings")).toBeInTheDocument();
     expect(screen.getByTestId("discord-link")).toHaveTextContent("connected");
+    expect(screen.getByText("@sam.tag")).toBeInTheDocument();
     expect(screen.getByText("nirav@example.com")).toBeInTheDocument();
     expect(screen.getByText("ADMIN")).toBeInTheDocument();
     expect(screen.getByText(/2026/)).toBeInTheDocument();

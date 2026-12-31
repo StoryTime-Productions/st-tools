@@ -444,7 +444,7 @@ export function WorkspaceShell({
                       type="submit"
                       variant="ghost"
                       size="sm"
-                      className="gap-2"
+                      className="gap-2 max-sm:size-11"
                       aria-label="Sign out"
                     >
                       <LogOut className="size-4" />

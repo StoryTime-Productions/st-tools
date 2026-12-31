@@ -64,7 +64,8 @@ describe("BucketListView", () => {
       />
     );
 
-    expect(screen.getByRole("heading", { level: 1, name: "Touching Grass" })).toBeVisible();
+    // the workspace header carries the page title, so the list adds none of its own
+    expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
     const todo = screen.getByRole("region", { name: /To do/ });
     expect(within(todo).getByText("2")).toBeVisible();
     expect(within(todo).getByText("card:Camping")).toBeVisible();

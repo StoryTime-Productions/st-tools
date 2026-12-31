@@ -1,12 +1,13 @@
 "use server";
 
+import { readableSlots } from "@/lib/hangout-timeline-core";
 import { revalidatePath } from "next/cache";
 import { revalidateHangoutPage } from "@/lib/hangout-live";
 import { z } from "zod";
 import { AttendanceStatus, HangoutStatus, Prisma, Role, StopType } from "@prisma/client";
 import { keepInWindow, rankRuns } from "@/lib/availability";
 import { applyAttendance, ENDED } from "@/lib/attendance";
-import { torontoToUtc } from "@/lib/calendar";
+import { hourLabel, torontoToUtc } from "@/lib/calendar";
 import { resplitCosts } from "@/lib/cost-shares";
 import { uploadCover } from "@/lib/cover-upload";
 import { getCurrentUser } from "@/lib/get-current-user";
@@ -338,7 +339,7 @@ export async function setAvailabilitySetupAction(
     kind: "availability.window",
     summary: `{actor} opened availability: ${window.dates.length} ${
       window.dates.length === 1 ? "date" : "dates"
-    }, ${startHour}:00 to ${endHour}:00${deadline ? `, deadline ${deadline.replace("T", " ")}` : ""}`,
+    }, ${hourLabel(startHour)} – ${hourLabel(endHour)}${deadline ? `, deadline ${readableSlots(deadline)}` : ""}`,
     after: { dates: window.dates, startHour, endHour, deadline },
   });
 

@@ -108,9 +108,7 @@ export function ProjectBoards({
 
       {boards.length === 0 ? (
         <EmptyNote icon={Kanban}>
-          {standaloneBoards
-            ? "No boards yet. Attach a standalone board below."
-            : "No boards yet. An admin can attach one."}
+          {standaloneBoards ? "No boards yet." : "No boards yet. An admin can attach one."}
         </EmptyNote>
       ) : (
         <ul className="space-y-2">
@@ -176,7 +174,7 @@ export function ProjectBoards({
             onValueChange={(value) => value && setBoardToAttach(value)}
             disabled={isPending || standaloneBoards.length === 0}
           >
-            <SelectTrigger className="w-full min-w-0 flex-1" aria-label="Board to attach">
+            <SelectTrigger className="w-full min-w-0 sm:flex-1" aria-label="Board to attach">
               <SelectValue
                 placeholder={
                   standaloneBoards.length === 0 ? "No standalone boards" : "Attach a board…"

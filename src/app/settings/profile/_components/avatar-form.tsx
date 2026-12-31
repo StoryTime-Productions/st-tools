@@ -324,7 +324,11 @@ export function AvatarForm({ avatarUrl, displayName }: AvatarFormProps) {
 
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <div
-                className="rounded-full border-2 border-white shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]"
+                className={
+                  previewUrl
+                    ? "rounded-full border-2 border-white shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]"
+                    : "border-border rounded-full border-2"
+                }
                 style={{ width: `${CIRCLE_SIZE}px`, height: `${CIRCLE_SIZE}px` }}
               />
             </div>
@@ -343,9 +347,7 @@ export function AvatarForm({ avatarUrl, displayName }: AvatarFormProps) {
               className="file:border-border file:bg-background hover:file:bg-muted/50 w-full rounded-xl file:mr-3 file:cursor-pointer file:rounded-full file:border file:px-3 file:font-semibold file:shadow-none file:transition-colors"
               onChange={handleFileChange}
             />
-            <p className="text-muted-foreground text-xs">
-              JPG, PNG, WEBP, or GIF. A square crop will be applied for your avatar.
-            </p>
+            <p className="text-muted-foreground text-xs">JPG, PNG, WEBP or GIF, cropped square.</p>
           </div>
 
           {previewUrl ? (

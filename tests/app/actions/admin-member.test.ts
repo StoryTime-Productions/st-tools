@@ -4,7 +4,6 @@ const mocks = vi.hoisted(() => ({
   getCurrentUser: vi.fn(),
   findUnique: vi.fn(),
   update: vi.fn(),
-  locateAddress: vi.fn(),
   revalidatePath: vi.fn(),
 }));
 
@@ -13,7 +12,6 @@ vi.mock("@/lib/get-current-user", () => ({ getCurrentUser: mocks.getCurrentUser 
 vi.mock("@/lib/prisma", () => ({
   prisma: { user: { findUnique: mocks.findUnique, update: mocks.update } },
 }));
-vi.mock("@/lib/tomtom", () => ({ locateAddress: mocks.locateAddress }));
 
 import { updateMemberAction } from "@/app/actions/admin";
 
@@ -29,7 +27,6 @@ describe("updateMemberAction", () => {
     vi.resetAllMocks();
     mocks.getCurrentUser.mockResolvedValue({ role: "ADMIN" });
     mocks.findUnique.mockResolvedValue({ homeAddress: "1 Main St" });
-    mocks.locateAddress.mockResolvedValue(null);
   });
 
   it("refuses anyone who is not an admin", async () => {
@@ -46,14 +43,24 @@ describe("updateMemberAction", () => {
     });
   });
 
-  it("stores the position of a new address", async () => {
-    mocks.locateAddress.mockResolvedValue({ address: "2 Oak Ave", lat: 45, lon: -73 });
-    await updateMemberAction({ ...values, homeAddress: "2 oak" });
+  it("stores the position of a picked address", async () => {
+    await updateMemberAction({
+      ...values,
+      homeAddress: "2 Oak Ave",
+      position: { lat: 45, lon: -73 },
+    });
     expect(mocks.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ homeAddress: "2 Oak Ave", homeLat: 45, homeLon: -73 }),
       })
     );
+  });
+
+  it("refuses a new address that was only typed", async () => {
+    expect(await updateMemberAction({ ...values, homeAddress: "2 oak" })).toEqual({
+      error: "Pick an address from the suggestions.",
+    });
+    expect(mocks.update).not.toHaveBeenCalled();
   });
 
   it("rejects a malformed Discord ID and reports one already taken", async () => {

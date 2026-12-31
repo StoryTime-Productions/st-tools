@@ -138,15 +138,8 @@ function Details({
   const season = seasonLabel(item.season, item.seasonYear);
   return (
     <div className="space-y-5 p-5">
-      {/* one column of links at the right edge; where the close button shares it, they start below it */}
-      <div
-        className={cn(
-          "flex items-center gap-3",
-          // only the link column has to start below the close button; a lone title just stops short of it
-          item.hangoutId || item.driveFolderId ? (narrow ? "pt-6" : "max-md:pt-6") : "pr-8"
-        )}
-      >
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+      <div className="space-y-3">
+        <div className={cn("flex min-w-0 items-center gap-2", narrow ? "pr-8" : "max-md:pr-8")}>
           <DialogTitle
             tabIndex={-1}
             className="min-w-0 text-2xl leading-tight break-words outline-none"
@@ -169,15 +162,10 @@ function Details({
           ) : null}
         </div>
         {item.hangoutId || item.driveFolderId ? (
-          <div className="flex shrink-0 flex-col gap-2">
-            <DriveLink item={item} className="justify-start" />
+          <div className="flex flex-wrap gap-2">
+            <DriveLink item={item} />
             {item.hangoutId ? (
-              <Button
-                variant="outline"
-                size="sm"
-                className="justify-start gap-2 max-md:h-11"
-                asChild
-              >
+              <Button variant="outline" size="sm" className="gap-2 max-md:h-11" asChild>
                 <Link href={`/hub/hangouts/${item.hangoutId}`}>
                   <CalendarDays aria-hidden="true" className="size-4" />
                   Open hangout

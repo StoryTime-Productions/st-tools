@@ -19,6 +19,8 @@ import { formatQuarterRange, isPastDue, projectInitials } from "@/lib/hub-format
 import { linkIcon } from "@/lib/hub-links";
 import { prisma } from "@/lib/prisma";
 
+export const metadata = { title: "Project" };
+
 export default async function ProjectPage({ params }: { params: Promise<{ projectId: string }> }) {
   const user = await getCurrentUser();
   if (!user) redirect("/auth/sign-in");
@@ -94,9 +96,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
           </CardHeader>
           <CardContent>
             {project.phases.length === 0 ? (
-              <EmptyNote icon={ListOrdered}>
-                {isAdmin ? "No phases yet. Add them from Edit project." : "No phases yet."}
-              </EmptyNote>
+              <EmptyNote icon={ListOrdered}>No phases yet.</EmptyNote>
             ) : (
               <ol className="space-y-2">
                 {project.phases.map((phase, index) => {
@@ -126,9 +126,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
           </CardHeader>
           <CardContent>
             {project.links.length === 0 ? (
-              <EmptyNote icon={Link2}>
-                {isAdmin ? "No links yet. Add them from Edit project." : "No links yet."}
-              </EmptyNote>
+              <EmptyNote icon={Link2}>No links yet.</EmptyNote>
             ) : (
               <ul className="space-y-2">
                 {project.links.map((link) => {
@@ -172,9 +170,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
           </CardHeader>
           <CardContent>
             {work.participants.length === 0 ? (
-              <EmptyNote icon={Users}>
-                Members of this project&apos;s boards show up here.
-              </EmptyNote>
+              <EmptyNote icon={Users}>No participants yet.</EmptyNote>
             ) : (
               <ul className="flex flex-wrap gap-3">
                 {work.participants.map((participant) => (
@@ -197,9 +193,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
           </CardHeader>
           <CardContent>
             {work.availableTasks.length === 0 ? (
-              <EmptyNote icon={ListChecks}>
-                No unassigned cards. Everything on the boards has an owner.
-              </EmptyNote>
+              <EmptyNote icon={ListChecks}>No unassigned cards.</EmptyNote>
             ) : (
               <ul className="space-y-2">
                 {work.availableTasks.map((task) => (

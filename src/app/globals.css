@@ -210,3 +210,8 @@ body {
 ::view-transition-new(root) {
   animation-duration: 0.35s;
 }
+
+/* the default rich success green is under 4.5:1 on its own background */
+[data-sonner-toaster][data-sonner-theme="light"] {
+  --success-text: hsl(140 100% 20%) !important;
+}

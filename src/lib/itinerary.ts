@@ -46,7 +46,9 @@ export function dayAndClock(minutes: number) {
 }
 
 export function timeText(time: StopTime, startDay: string | null) {
+  // no date is locked yet: the first stop has no clock time, the rest are counted from it
   if ("offset" in time) {
+    if (time.offset === 0) return "Start";
     return `+${Math.floor(time.offset / 60)}:${String(time.offset % 60).padStart(2, "0")}`;
   }
   const { day, clock } = dayAndClock(time.at);

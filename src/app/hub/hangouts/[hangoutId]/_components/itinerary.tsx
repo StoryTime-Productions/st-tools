@@ -165,6 +165,7 @@ export function Itinerary({
                           const ok = await confirm("This removes the stop from the itinerary.", {
                             title: `Delete "${stop.title}"?`,
                             confirmLabel: "Delete",
+                            destructive: true,
                           });
                           if (ok) run(() => deleteStopAction(stop.id), "Stop deleted");
                         }}
@@ -297,15 +298,16 @@ export function StopDialog({
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{stop ? "Edit stop" : "Add a stop"}</DialogTitle>
-          <DialogDescription>
-            A stop without an arrive-by starts when the previous one ends. Day 1 is the locked day.
-          </DialogDescription>
+          <DialogDescription>Day 1 is the locked day.</DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor={id("title")}>Name</Label>
               <Input id={id("title")} value={form.title} onChange={set("title")} maxLength={120} />
+              {form.title.trim().length === 0 ? (
+                <p className="text-muted-foreground text-xs">Needed to save.</p>
+              ) : null}
             </div>
             <div className="space-y-2">
               <Label>Type</Label>
@@ -358,6 +360,9 @@ export function StopDialog({
               <Label htmlFor={id("time")}>Arrive-by time (EST)</Label>
               <Input id={id("time")} type="time" value={form.time} onChange={set("time")} />
             </div>
+            <p className="text-muted-foreground col-span-full text-xs">
+              Arrive-by is optional. Blank starts when the previous stop ends.
+            </p>
           </div>
           <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
             <div className="space-y-2">
@@ -404,7 +409,7 @@ export function StopDialog({
           </div>
           <DialogFooter
             showCloseButton
-            className="bg-background before:from-background sticky bottom-0 -mx-6 -mb-6 border-t px-6 py-4 before:pointer-events-none before:absolute before:inset-x-0 before:-top-8 before:h-8 before:bg-gradient-to-t before:to-transparent"
+            className="bg-background before:from-background sticky -bottom-6 -mx-6 -mb-6 border-t px-6 py-4 before:pointer-events-none before:absolute before:inset-x-0 before:-top-8 before:h-8 before:bg-gradient-to-t before:to-transparent"
           >
             <Button type="submit" disabled={isPending || form.title.trim().length === 0}>
               {isPending ? "Saving..." : stop ? "Save stop" : "Add stop"}
