@@ -136,6 +136,17 @@ function legPath(points: { latitude: number; longitude: number }[]) {
   );
 }
 
+/** TomTom caps requests per second and a recompute sends them back to back, so wait out a 429. */
+async function fetchRoute(url: string) {
+  let response = await fetch(url, { cache: "no-store" });
+  for (const wait of [500, 1500, 3000]) {
+    if (response.status !== 429) break;
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    response = await fetch(url, { cache: "no-store" });
+  }
+  return response;
+}
+
 /** One leg per consecutive pair of points, in the given order (never reordered), leaving at `departAt`. */
 export async function routeLegs(
   points: Point[],
@@ -147,7 +158,7 @@ export async function routeLegs(
   const stops = points.map((p) => `${p.lat},${p.lon}`).join(":");
   const url = `https://api.tomtom.com/routing/1/calculateRoute/${stops}/json?departAt=${departAt.toISOString()}&traffic=true&key=${key}`;
   try {
-    const response = await fetch(url, { cache: "no-store" });
+    const response = await fetchRoute(url);
     if (!response.ok) return { error: `Routing failed (${response.status})` };
     const { routes } = (await response.json()) as {
       routes: {
@@ -183,7 +194,7 @@ export async function routeVia(
       : `departAt=${time.departAt.toISOString()}`;
   const url = `https://api.tomtom.com/routing/1/calculateRoute/${points}/json?${when}&traffic=true&computeBestOrder=${waypoints.length > 1}&key=${key}`;
   try {
-    const response = await fetch(url, { cache: "no-store" });
+    const response = await fetchRoute(url);
     if (!response.ok) return { error: `Routing failed (${response.status})` };
     const { routes, optimizedWaypoints } = (await response.json()) as {
       routes: {
