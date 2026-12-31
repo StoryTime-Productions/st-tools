@@ -4,6 +4,7 @@ import {
   canManageItem,
   disambiguate,
   doneDay,
+  groupBySeason,
   groupByStatus,
   normalizeNotes,
   normalizeTitle,
@@ -14,6 +15,7 @@ import {
   noteProse,
   noteWhere,
   statusLabel,
+  unpaidLabel,
   type BucketItemView,
 } from "@/lib/bucket-list-core";
 
@@ -181,7 +183,7 @@ describe("canManageItem", () => {
 });
 
 describe("groupByStatus", () => {
-  it("splits by status, oldest first, and Done newest first", () => {
+  it("splits by status, newest first", () => {
     const d = (day: number) => new Date(`2026-11-${String(day).padStart(2, "0")}T00:00:00Z`);
     const grouped = groupByStatus([
       view("t2", { createdAt: d(5) }),
@@ -192,8 +194,8 @@ describe("groupByStatus", () => {
       view("d2", { status: "DONE", doneAt: d(20) }),
       view("d3", { status: "DONE", doneAt: null, createdAt: d(15) }),
     ]);
-    expect(grouped.TODO.map((i) => i.id)).toEqual(["t1", "t2"]);
-    expect(grouped.IN_PLAN.map((i) => i.id)).toEqual(["p0", "p1"]);
+    expect(grouped.TODO.map((i) => i.id)).toEqual(["t2", "t1"]);
+    expect(grouped.IN_PLAN.map((i) => i.id)).toEqual(["p1", "p0"]);
     expect(grouped.DONE.map((i) => i.id)).toEqual(["d2", "d3", "d1"]);
   });
 
@@ -207,6 +209,43 @@ describe("groupByStatus", () => {
       view("b", { status: "DONE", doneAt: null, createdAt: new Date("2026-11-09T00:00:00Z") }),
     ]);
     expect(grouped.DONE.map((i) => i.id)).toEqual(["b", "a"]);
+  });
+});
+
+describe("groupBySeason", () => {
+  it("orders newest year first, winter down to spring, then no year, then no season", () => {
+    const groups = groupBySeason([
+      view("none"),
+      view("fall26", { season: "FALL", seasonYear: 2026 }),
+      view("anyFall", { season: "FALL" }),
+      view("spring27", { season: "SPRING", seasonYear: 2027 }),
+      view("winter26", { season: "WINTER", seasonYear: 2026 }),
+      view("fall26b", { season: "FALL", seasonYear: 2026 }),
+    ]);
+    expect(groups.map((g) => g.label)).toEqual([
+      "Spring 2027",
+      "Winter 2026",
+      "Fall 2026",
+      "Fall",
+      "No season",
+    ]);
+    // items keep the order they came in, which groupByStatus already made newest first
+    expect(groups[2].items.map((i) => i.id)).toEqual(["fall26", "fall26b"]);
+  });
+
+  it("can keep the order items came in, for a column sorted by event date", () => {
+    const items = [
+      view("june", { season: "SUMMER", seasonYear: 2027 }),
+      view("january", { season: "WINTER", seasonYear: 2027 }),
+    ];
+    expect(groupBySeason(items, { keepOrder: true }).map((g) => g.label)).toEqual([
+      "Summer 2027",
+      "Winter 2027",
+    ]);
+  });
+
+  it("returns no groups for no items", () => {
+    expect(groupBySeason([])).toEqual([]);
   });
 });
 
@@ -242,7 +281,7 @@ describe("bucket list queries", () => {
           { user: { id: "u-bob", name: "Bob", email: "b@x.test", avatarUrl: "https://img/b.png" } },
           { user: { id: "u-cy", name: null, email: "cy@x.test", avatarUrl: null } },
         ],
-        guests: [{ name: "Devon" }],
+        guests: [{ name: "Rowan" }],
       },
     ],
     tags: [{ name: "outdoors" }, { name: "summer" }],
@@ -272,7 +311,7 @@ describe("bucket list queries", () => {
       people: [
         { id: "u-bob", name: "Bob", avatarUrl: "https://img/b.png", member: true },
         { id: "u-cy", name: "cy", avatarUrl: null, member: true },
-        { id: null, name: "Devon", avatarUrl: null, member: false },
+        { id: null, name: "Rowan", avatarUrl: null, member: false },
       ],
       id: "b1",
       suggestedByName: "Alice",
@@ -290,6 +329,55 @@ describe("bucket list queries", () => {
       hangoutId: null,
       hangoutTitle: null,
       hangoutEnded: false,
+    });
+  });
+
+  it("works out what the viewer still has to answer or pay", async () => {
+    const share = (userId: string, status: string, paidCents = 0) => ({
+      userId,
+      status,
+      amountCents: 2000,
+      paidCents,
+    });
+    const base = row().hangouts[0];
+    const collecting = row({
+      hangouts: [
+        {
+          ...base,
+          status: "COLLECTING",
+          startSlot: null,
+          availabilityDeadline: new Date("2999-01-01T00:00:00Z"),
+          availability: [{ userId: "someone-else" }],
+        },
+      ],
+    });
+    const owing = row({
+      id: "b2",
+      status: "DONE",
+      hangouts: [
+        {
+          ...base,
+          costs: [{ shares: [share("me", "UNPAID", 150), share("other", "SENT")] }],
+        },
+      ],
+    });
+    const { getBucketList } = await load({
+      findMany: vi.fn().mockResolvedValue([collecting, owing]),
+    });
+    const list = await getBucketList("me");
+
+    expect(list.IN_PLAN[0].hangoutState).toMatchObject({
+      phase: "COLLECTING",
+      needsAvailability: true,
+      deadlinePassed: false,
+      owedCents: 0,
+    });
+    expect(list.DONE[0].hangoutState).toMatchObject({
+      phase: "SETTLING_UP",
+      unpaid: 2,
+      toConfirm: 1,
+      needsAvailability: false,
+      owedCents: 1850,
     });
   });
 
@@ -390,7 +478,7 @@ describe("bucket list queries", () => {
 });
 
 describe("noteProse and noteWhere", () => {
-  const notes = "Where: La Voie\nWith: Aiden, Devon\nCollecting the yearbooks.";
+  const notes = "Where: La Voie\nWith: Ellis, Rowan\nCollecting the yearbooks.";
 
   it("keeps only the prose of a backfilled note", () => {
     expect(noteProse(notes)).toBe("Collecting the yearbooks.");
@@ -403,5 +491,43 @@ describe("noteProse and noteWhere", () => {
     expect(noteWhere(notes)).toBe("La Voie");
     expect(noteWhere("no place here")).toBeNull();
     expect(noteWhere(null)).toBeNull();
+  });
+});
+
+describe("hangout state on the list", () => {
+  const state = (over: object) => ({
+    phase: "COLLECTING" as const,
+    unpaid: 0,
+    toConfirm: 0,
+    deadline: null as string | null,
+    deadlinePassed: false,
+    needsAvailability: false,
+    owedCents: 0,
+    ...over,
+  });
+
+  it("orders In plan by date, then the ones still collecting by deadline", () => {
+    const plan = (id: string, over: Partial<BucketItemView>) =>
+      view(id, { status: "IN_PLAN", ...over });
+    const { IN_PLAN } = groupByStatus([
+      plan("later-deadline", { hangoutState: state({ deadline: "2027-02-01T00:00:00Z" }) }),
+      plan("second", { hangoutSlot: "2027-03-02T10:00" }),
+      plan("sooner-deadline", { hangoutState: state({ deadline: "2027-01-01T00:00:00Z" }) }),
+      plan("first", { hangoutSlot: "2027-01-05T10:00" }),
+    ]);
+    expect(IN_PLAN.map((item) => item.id)).toEqual([
+      "first",
+      "second",
+      "sooner-deadline",
+      "later-deadline",
+    ]);
+  });
+
+  it("words the money still out", () => {
+    expect(unpaidLabel(state({ phase: "SETTLING_UP", unpaid: 2 }))).toBe("2 unpaid");
+    expect(unpaidLabel(state({ phase: "SETTLING_UP", unpaid: 2, toConfirm: 1 }))).toBe(
+      "1 unpaid · 1 to confirm"
+    );
+    expect(unpaidLabel(state({ phase: "DONE" }))).toBeNull();
   });
 });

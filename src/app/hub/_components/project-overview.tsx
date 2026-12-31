@@ -9,15 +9,12 @@ import { Badge } from "@/components/ui/badge";
 import { ViewMenu } from "@/app/hub/_components/view-menu";
 import { SegmentedToggle } from "@/components/ui/segmented-toggle";
 import { Button } from "@/components/ui/button";
-import { dayLabel, timeLabel } from "@/lib/calendar";
-import type { HangoutCardInfo } from "@/lib/hangouts";
 import type { ProjectSummary } from "@/lib/hub";
 import {
-  formatDeadline,
   groupByInitiative,
   groupByQuarter,
-  HANGOUT_STATUS_LABEL,
   projectInitials,
+  sortByLatestEnd,
   sortBySoonestEnd,
   type ProjectGroup,
 } from "@/lib/hub-format";
@@ -29,12 +26,6 @@ const VIEWS = [
   { value: "initiative", label: "By initiative" },
 ] as const;
 type View = (typeof VIEWS)[number]["value"];
-
-const MODES = [
-  { value: "mixed", label: "Mixed" },
-  { value: "separate", label: "Separate" },
-] as const;
-type Mode = (typeof MODES)[number]["value"];
 
 const MAX_AVATARS = 5;
 
@@ -73,82 +64,31 @@ const viewStore = persisted<View>(
   VIEWS.map((option) => option.value),
   "list"
 );
-const modeStore = persisted<Mode>(
-  "hub-overview-mode",
-  MODES.map((option) => option.value),
-  "mixed"
-);
-
 function usePersisted<T extends string>(store: Store<T>) {
   return useSyncExternalStore(store.subscribe, store.read, () => store.fallback);
 }
 
-type Item =
-  | (ProjectSummary & { kind: "project" })
-  | {
-      kind: "hangout";
-      id: string;
-      title: string;
-      startQuarter: string | null;
-      endQuarter: string | null;
-      initiativeName: string;
-      hangout: HangoutCardInfo;
-    };
-
-function hangoutItem(hangout: HangoutCardInfo): Item {
-  const quarter = hangout.startSlot
-    ? `${hangout.startSlot.slice(0, 4)}-Q${Math.ceil(Number(hangout.startSlot.slice(5, 7)) / 3)}`
-    : null;
-  return {
-    kind: "hangout",
-    id: hangout.id,
-    title: hangout.title,
-    startQuarter: quarter,
-    endQuarter: quarter,
-    initiativeName: "Hangouts",
-    hangout,
-  };
+function groupItems(
+  items: ProjectSummary[],
+  view: View,
+  undatedLabel: string,
+  newestFirst: boolean
+): ProjectGroup<ProjectSummary>[] {
+  if (view === "quarter") return groupByQuarter(items, undatedLabel, { newestFirst });
+  if (view === "initiative") return groupByInitiative(items, { newestFirst });
+  return [{ label: "", projects: (newestFirst ? sortByLatestEnd : sortBySoonestEnd)(items) }];
 }
 
-function groupItems(items: Item[], view: View, undatedLabel: string): ProjectGroup<Item>[] {
-  if (view === "quarter") return groupByQuarter(items, undatedLabel);
-  if (view === "initiative") return groupByInitiative(items);
-  return [{ label: "", projects: sortBySoonestEnd(items) }];
-}
-
-function isPast(item: Item) {
-  return item.kind === "project"
-    ? item.finished
-    : item.hangout.phase === "CANCELLED" || item.hangout.phase === "DONE";
-}
-
-export function ProjectOverview({
-  projects,
-  hangouts = [],
-}: {
-  projects: ProjectSummary[];
-  hangouts?: HangoutCardInfo[];
-}) {
+export function ProjectOverview({ projects }: { projects: ProjectSummary[] }) {
   const view = usePersisted(viewStore);
-  const mode = usePersisted(modeStore);
   const [showPast, setShowPast] = useState(false);
-
-  const projectItems = projects
-    .map((project): Item => ({ ...project, kind: "project" }))
-    .filter((item) => isPast(item) === showPast);
-  const hangoutItems = hangouts.map(hangoutItem).filter((item) => isPast(item) === showPast);
+  const shown = projects.filter((project) => project.finished === showPast);
 
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-2 md:flex-wrap">
         <ViewMenu
           groups={[
-            {
-              label: "Show",
-              options: MODES,
-              value: mode,
-              onChange: (next) => modeStore.choose(next as Mode),
-            },
             {
               label: "Group by",
               options: VIEWS,
@@ -158,12 +98,6 @@ export function ProjectOverview({
           ]}
         />
         <div className="hidden md:flex md:flex-wrap md:items-center md:gap-2">
-          <SegmentedToggle
-            label="Layout"
-            options={MODES}
-            value={mode}
-            onChange={modeStore.choose}
-          />
           <SegmentedToggle label="View" options={VIEWS} value={view} onChange={viewStore.choose} />
         </div>
         <Button
@@ -179,125 +113,34 @@ export function ProjectOverview({
         </Button>
       </div>
 
-      {mode === "mixed" ? (
-        <ItemGroups
-          groups={groupItems([...hangoutItems, ...projectItems], view, "No date")}
-          empty={
-            showPast
-              ? "Nothing finished or cancelled yet."
-              : "Nothing active. Finished and cancelled items are under Past."
-          }
-        />
-      ) : (
-        <>
-          <section aria-label="Hangouts" className="space-y-3">
-            <h2 className="text-xl font-semibold tracking-tight">Hangouts</h2>
-            <ItemGroups
-              groups={[{ label: "", projects: sortBySoonestEnd(hangoutItems) }]}
-              empty={showPast ? "No cancelled hangouts." : "No hangouts planned."}
-            />
-          </section>
-          <section aria-label="Projects" className="space-y-3">
-            <h2 className="text-xl font-semibold tracking-tight">Projects</h2>
-            <ItemGroups
-              nested
-              groups={groupItems(projectItems, view, "No quarter")}
-              empty={
-                showPast
-                  ? "No finished projects yet."
-                  : "No active projects. Finished ones are under Past."
-              }
-            />
-          </section>
-        </>
-      )}
+      <ItemGroups
+        groups={groupItems(shown, view, "No quarter", showPast)}
+        empty={
+          showPast
+            ? "No finished projects yet."
+            : "No active projects. Finished ones are under Past."
+        }
+      />
     </div>
   );
 }
 
-function ItemGroups({
-  groups,
-  empty,
-  nested = false,
-}: {
-  groups: ProjectGroup<Item>[];
-  empty: string;
-  nested?: boolean;
-}) {
-  const Heading = nested ? "h3" : "h2";
+function ItemGroups({ groups, empty }: { groups: ProjectGroup<ProjectSummary>[]; empty: string }) {
   if (groups.every((group) => group.projects.length === 0)) {
     return <p className="text-muted-foreground text-sm">{empty}</p>;
   }
   return groups.map((group) => (
     <section key={group.label || "all"} aria-label={group.label || undefined} className="space-y-3">
-      {group.label ? <Heading className="text-sm font-medium">{group.label}</Heading> : null}
+      {group.label ? <h2 className="text-sm font-medium">{group.label}</h2> : null}
       <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {group.projects.map((item) => (
-          <li key={`${item.kind}-${item.id}`}>
-            {item.kind === "project" ? (
-              <ProjectCard project={item} />
-            ) : (
-              <HangoutCard hangout={item.hangout} />
-            )}
+        {group.projects.map((project) => (
+          <li key={project.id}>
+            <ProjectCard project={project} />
           </li>
         ))}
       </ul>
     </section>
   ));
-}
-
-/** The one line that says what a hangout needs from you: when it is, or whether to fill in availability. */
-function hangoutWhen(hangout: HangoutCardInfo) {
-  if (hangout.phase === "COLLECTING") {
-    const due = hangout.availabilityDeadline ? new Date(hangout.availabilityDeadline) : null;
-    const deadline =
-      due && due.getTime() >= Date.now() ? ` · fill in by ${formatDeadline(due)}` : "";
-    return `${hangout.responded ? "You've responded" : "You haven't responded"}${deadline}`;
-  }
-  if (hangout.startSlot) {
-    const [day, time] = hangout.startSlot.split("T");
-    return `${dayLabel(day, { weekday: "short", month: "short", day: "numeric" })} · ${timeLabel(time)}`;
-  }
-  return null;
-}
-
-function deadlinePassed(hangout: HangoutCardInfo) {
-  return (
-    hangout.phase === "COLLECTING" &&
-    hangout.availabilityDeadline !== null &&
-    new Date(hangout.availabilityDeadline).getTime() < Date.now()
-  );
-}
-
-function HangoutCard({ hangout }: { hangout: HangoutCardInfo }) {
-  return (
-    <Link
-      href={`/hub/hangouts/${hangout.id}`}
-      className="border-border/70 bg-background/85 hover:bg-muted/40 focus-visible:ring-ring flex h-full items-start gap-4 rounded-3xl border p-5 transition-colors focus-visible:ring-2 focus-visible:outline-none"
-    >
-      <ProjectCover title={hangout.title} coverImageUrl={hangout.coverImageUrl} />
-      <div className="min-w-0 flex-1 space-y-2">
-        <div className="space-y-1">
-          <p className="truncate font-medium">{hangout.title}</p>
-          <p className="text-muted-foreground text-xs">Hangout</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Badge variant={hangout.phase === "CANCELLED" ? "outline" : "secondary"}>
-            {HANGOUT_STATUS_LABEL[hangout.phase]}
-          </Badge>
-          {hangout.phase === "SETTLING_UP" ? (
-            <Badge variant="outline">
-              {hangout.toConfirm > 0
-                ? `${hangout.unpaid - hangout.toConfirm} unpaid · ${hangout.toConfirm} to confirm`
-                : `${hangout.unpaid} unpaid`}
-            </Badge>
-          ) : null}
-          {deadlinePassed(hangout) ? <Badge variant="outline">Deadline passed</Badge> : null}
-        </div>
-        {hangoutWhen(hangout) ? <p className="text-sm">{hangoutWhen(hangout)}</p> : null}
-      </div>
-    </Link>
-  );
 }
 
 function ProjectCard({ project }: { project: ProjectSummary }) {

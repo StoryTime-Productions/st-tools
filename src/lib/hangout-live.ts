@@ -26,5 +26,7 @@ export async function notifyHangout(hangoutId: string) {
 /** Revalidate the hangout page and signal open pages once the response is sent. */
 export function revalidateHangoutPage(hangoutId: string) {
   revalidatePath(`/hub/hangouts/${hangoutId}`);
+  // Touching Grass shows each hangout's state and what the viewer owes
+  revalidatePath("/bucket-list");
   after(() => notifyHangout(hangoutId));
 }

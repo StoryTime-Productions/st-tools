@@ -112,7 +112,7 @@ describe("LockedIn", () => {
     expect(screen.getAllByText("Nobody yet")).toHaveLength(2);
   });
 
-  it("says why responses are closed once the hangout has ended", () => {
+  it("swaps the attendance buttons for the answer once the hangout has ended", () => {
     const props = {
       hangoutId: "h1",
       startSlot: "2026-10-03T14:00",
@@ -123,8 +123,8 @@ describe("LockedIn", () => {
     expect(screen.queryByText(/has ended/)).not.toBeInTheDocument();
 
     rerender(<LockedIn {...props} ended />);
-    expect(screen.getByText("This hangout has ended, so responses are closed.")).toBeVisible();
-    expect(screen.getByText("Your response: Going")).toBeVisible();
+    expect(screen.getByText("This hangout has ended. Your response: Going")).toBeVisible();
+    expect(screen.queryByRole("group", { name: "Your attendance" })).not.toBeInTheDocument();
   });
 
   it("sets the viewer's own attendance", async () => {

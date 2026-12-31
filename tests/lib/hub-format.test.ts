@@ -10,6 +10,7 @@ import {
   projectInitials,
   quarterOptions,
   quartersBetween,
+  sortByLatestEnd,
   sortBySoonestEnd,
 } from "@/lib/hub-format";
 
@@ -123,5 +124,28 @@ describe("formatDeadline", () => {
   it("accepts an ISO string and follows daylight saving", () => {
     // 14:45 UTC on Dec 12 is 9:45 AM in Toronto (EST)
     expect(formatDeadline("2026-12-12T14:45:00Z")).toBe("Dec 12, 9:45 AM");
+  });
+});
+
+describe("past ordering", () => {
+  const item = (title: string, quarter: string | null) => ({
+    title,
+    startQuarter: quarter,
+    endQuarter: quarter,
+    initiativeName: null,
+  });
+  const items = [item("undated", null), item("older", "2026-Q1"), item("newer", "2026-Q3")];
+  const titles = (list: { title: string }[]) => list.map((entry) => entry.title);
+
+  it("lists the newest first and undated last, in every view", () => {
+    expect(titles(sortByLatestEnd(items))).toEqual(["newer", "older", "undated"]);
+    const quarters = groupByQuarter(items, "No date", { newestFirst: true });
+    expect(quarters.map((group) => titles(group.projects))).toEqual([
+      ["newer"],
+      ["older"],
+      ["undated"],
+    ]);
+    const [group] = groupByInitiative(items, { newestFirst: true });
+    expect(titles(group.projects)).toEqual(["newer", "older", "undated"]);
   });
 });

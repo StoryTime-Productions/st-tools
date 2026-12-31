@@ -269,3 +269,37 @@ describe("ItemModal", () => {
     expect(replace).toHaveBeenCalledWith("/bucket-list", { scroll: false });
   });
 });
+
+describe("ItemModal cancelled hangouts", () => {
+  it("tags each one, dated when there are several", () => {
+    render(
+      <ItemModal
+        item={{ ...item, status: "TODO", hangoutId: null, driveFolderId: null }}
+        timeline={[]}
+        viewer={admin}
+        cancelled={[
+          {
+            id: "c1",
+            title: "Dinner",
+            startSlot: "2026-12-20T18:00",
+            createdAt: new Date("2026-12-01T12:00:00Z"),
+          },
+          {
+            id: "c2",
+            title: "Dinner",
+            startSlot: null,
+            createdAt: new Date("2026-11-05T12:00:00Z"),
+          },
+        ]}
+      />
+    );
+    expect(screen.getByRole("link", { name: /Cancelled · .*20.*open Dinner/ })).toHaveAttribute(
+      "href",
+      "/hub/hangouts/c1"
+    );
+    expect(screen.getByRole("link", { name: /Cancelled · .*5.*open Dinner/ })).toHaveAttribute(
+      "href",
+      "/hub/hangouts/c2"
+    );
+  });
+});

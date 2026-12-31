@@ -370,6 +370,27 @@ describe("profile actions", () => {
     });
   });
 
+  it("saves a picked suggestion at its own position, without looking it up again", async () => {
+    const { updateHomeAddressAction, createClient, update, geocodeAddress } =
+      await loadProfileModule();
+    const supabase = buildSupabaseClient();
+    supabase.auth.getUser.mockResolvedValue({ data: { user: { id: "u1" } } });
+    createClient.mockResolvedValue(supabase);
+
+    await expect(
+      updateHomeAddressAction("12 Elm Street, Toronto ON", { lat: 43.6, lon: -79.4 })
+    ).resolves.toEqual({ success: true, address: "12 Elm Street, Toronto ON", located: true });
+    expect(geocodeAddress).not.toHaveBeenCalled();
+    expect(update).toHaveBeenLastCalledWith({
+      where: { id: "u1" },
+      data: { homeAddress: "12 Elm Street, Toronto ON", homeLat: 43.6, homeLon: -79.4 },
+    });
+
+    await expect(updateHomeAddressAction("12 Elm", { lat: 123, lon: 0 })).resolves.toEqual({
+      error: "That location isn't valid.",
+    });
+  });
+
   it("rejects unknown and overlong addresses and signed-out users", async () => {
     const { updateHomeAddressAction, createClient, update, geocodeAddress } =
       await loadProfileModule();

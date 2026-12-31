@@ -1,42 +1,22 @@
 import type { HangoutCarItem, HangoutDetail, HangoutTransitItem } from "@/lib/hangouts";
 
-/** How one person got to, or home from, a hangout. */
-export type TripLine =
-  | { kind: "drove"; passengers: string[] }
-  | { kind: "rode"; driver: string }
-  | { kind: "transit"; row: HangoutTransitItem }
-  | { kind: "none" };
+type Detail = Pick<HangoutDetail, "attendees" | "guests" | "cars" | "transit" | "stops">;
 
-export interface Guest {
-  id: string;
-  name: string;
-  /** The driver of the car they rode in. */
-  rodeWith: string | null;
-  /** The free-text note on how they got there and back. */
-  note: string | null;
+/** A member who never set a name is stored under their email; show the part before the @. */
+const shortName = (name: string) => (/^\S+@\S+$/.test(name) ? name.split("@")[0] : name);
+
+const going = (detail: Pick<Detail, "attendees">) =>
+  detail.attendees.filter((attendee) => attendee.status === "GOING");
+
+/** Everyone who was there, by name only; how they travelled is in the commute section. */
+export function whoCame(detail: Pick<Detail, "attendees" | "guests">) {
+  return {
+    members: going(detail).map((a) => ({ id: a.userId, name: shortName(a.name) })),
+    guests: detail.guests.map((guest) => ({ id: guest.id, name: guest.name })),
+  };
 }
 
-export interface WhoCameRow {
-  userId: string;
-  name: string;
-  drove: boolean;
-  there: TripLine;
-  back: TripLine;
-  /** The free-text commute note, shown when it is all there is or as extra detail. */
-  note: string | null;
-  /** Guests this member brought. */
-  guests: Guest[];
-}
-
-export interface WhoCame {
-  rows: WhoCameRow[];
-  /** Guests with no member who brought them. */
-  otherGuests: Guest[];
-  /** Everyone counted: going members plus guests. */
-  headcount: { members: number; guests: number };
-}
-
-const named = (people: string[]) => people.filter(Boolean);
+export type WhoCame = ReturnType<typeof whoCame>;
 
 /** Who is in the car for a direction: riders (past hangouts) plus assigned passengers. */
 function inCar(car: HangoutCarItem, direction: "PICKUP" | "DROPOFF") {
@@ -44,51 +24,70 @@ function inCar(car: HangoutCarItem, direction: "PICKUP" | "DROPOFF") {
   return new Set([...car.riders.map((rider) => rider.userId), ...assigned.map((p) => p.userId)]);
 }
 
-/** Folds the loaded hangout into one row per member who came, in A's person-by-person layout. */
-export function whoCame(
-  detail: Pick<HangoutDetail, "attendees" | "guests" | "cars" | "transit">
-): WhoCame {
-  const going = detail.attendees.filter((attendee) => attendee.status === "GOING");
-  const driverOf = (carId: string | null) => detail.cars.find((car) => car.id === carId)?.driver;
-  const guestOf = (guest: HangoutDetail["guests"][number]): Guest => ({
-    id: guest.id,
-    name: guest.name,
-    rodeWith: driverOf(guest.carId)?.name ?? null,
-    note: guest.commute,
+export interface DirectionRiders {
+  /** `index` is the car's place in the hangout, which is what picks its colour on the map. */
+  cars: {
+    id: string;
+    index: number;
+    driver: string;
+    riders: string[];
+    /** Where this leg starts and ends, when both are known. */
+    route: { from: string; to: string } | null;
+  }[];
+  /** `index` is the rider's place among transit riders, matching their colour on the map. */
+  transit: { index: number; name: string; row: HangoutTransitItem }[];
+  /** Everyone else who was there, so nobody drops off the list for want of a recorded ride. */
+  others: { id: string; name: string; note: string | null }[];
+}
+
+/** One direction of the commute: who drove whom, who took transit, and who is left. */
+export function ridersFor(detail: Detail, direction: "PICKUP" | "DROPOFF"): DirectionRiders {
+  const members = going(detail);
+  const riding = detail.transit.filter((row) => row.direction === direction);
+  const order = [...new Set(detail.transit.map((row) => row.userId))];
+  const placed = new Set([
+    ...riding.map((row) => row.userId),
+    ...detail.cars.flatMap((car) => [car.driver.userId, ...inCar(car, direction)]),
+  ]);
+  const end = direction === "PICKUP" ? detail.stops[0] : detail.stops.at(-1);
+  const cars = detail.cars.map((car, index) => {
+    const inside = inCar(car, direction);
+    const atVenue = Boolean(car.startAddress) && car.startAddress === end?.address;
+    // the street is enough to place it; city and postcode would wrap every line
+    const start = car.startAddress?.split(",")[0];
+    const route =
+      start && end && !atVenue
+        ? direction === "PICKUP"
+          ? { from: start, to: end.title }
+          : { from: end.title, to: start }
+        : null;
+    const riders = [
+      ...members
+        .filter((a) => a.userId !== car.driver.userId && inside.has(a.userId))
+        .map((a) => shortName(a.name)),
+      ...detail.guests
+        .filter((guest) => guest.carId === car.id || inside.has(guest.id))
+        .map((guest) => guest.name),
+    ];
+    return { id: car.id, index, route, driver: shortName(car.driver.name), riders, atVenue };
   });
-
-  const trip = (userId: string, direction: "PICKUP" | "DROPOFF"): TripLine => {
-    const mine = detail.cars.find((car) => car.driver.userId === userId);
-    if (mine) {
-      const others = [...inCar(mine, direction)].filter((id) => id !== userId);
-      const names = going
-        .filter((attendee) => others.includes(attendee.userId))
-        .map((attendee) => attendee.name);
-      const guests = detail.guests.filter((guest) => guest.carId === mine.id).map((g) => g.name);
-      return { kind: "drove", passengers: named([...names, ...guests]) };
-    }
-    const row = detail.transit.find((t) => t.userId === userId && t.direction === direction);
-    if (row) return { kind: "transit", row };
-    const car = detail.cars.find((candidate) => inCar(candidate, direction).has(userId));
-    if (car) return { kind: "rode", driver: car.driver.name };
-    return { kind: "none" };
-  };
-
-  const rows = going.map((attendee) => ({
-    userId: attendee.userId,
-    name: attendee.name,
-    drove: detail.cars.some((car) => car.driver.userId === attendee.userId),
-    there: trip(attendee.userId, "PICKUP"),
-    back: trip(attendee.userId, "DROPOFF"),
-    note: attendee.commute,
-    guests: detail.guests.filter((g) => g.plusOneOfId === attendee.userId).map(guestOf),
-  }));
-  const bringers = new Set(rows.map((row) => row.userId));
   return {
-    rows,
-    otherGuests: detail.guests
-      .filter((g) => !g.plusOneOfId || !bringers.has(g.plusOneOfId))
-      .map(guestOf),
-    headcount: { members: going.length, guests: detail.guests.length },
+    // a host who lives at the last stop drives nobody home: there is no trip to list
+    cars: cars
+      .filter((car) => !(direction === "DROPOFF" && car.atVenue && car.riders.length === 0))
+      .map(({ id, index, route, driver, riders }) => ({ id, index, route, driver, riders })),
+    transit: riding.map((row) => ({
+      index: order.indexOf(row.userId),
+      name: shortName(row.name),
+      row,
+    })),
+    others: [
+      ...members
+        .filter((a) => !placed.has(a.userId))
+        .map((a) => ({ id: a.userId, name: shortName(a.name), note: a.commute })),
+      ...detail.guests
+        .filter((guest) => !guest.carId && !placed.has(guest.id))
+        .map((guest) => ({ id: guest.id, name: guest.name, note: guest.commute })),
+    ],
   };
 }

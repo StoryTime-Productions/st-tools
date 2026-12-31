@@ -62,6 +62,14 @@ export function sortBySoonestEnd<T extends Groupable>(projects: T[]): T[] {
   });
 }
 
+/** Newest first by end quarter; undated last. */
+export function sortByLatestEnd<T extends Groupable>(items: T[]): T[] {
+  const key = (item: T) => item.endQuarter ?? "";
+  return [...items].sort(
+    (left, right) => key(right).localeCompare(key(left)) || left.title.localeCompare(right.title)
+  );
+}
+
 export const HANGOUT_STATUS_LABEL: Record<HangoutPhase, string> = {
   COLLECTING: "Collecting availability",
   SCHEDULED: "Scheduled",
@@ -72,11 +80,13 @@ export const HANGOUT_STATUS_LABEL: Record<HangoutPhase, string> = {
 
 export function groupByQuarter<T extends Groupable>(
   projects: T[],
-  undatedLabel = "No quarter"
+  undatedLabel = "No quarter",
+  { newestFirst = false } = {}
 ): ProjectGroup<T>[] {
   const groups = new Map<string, T[]>();
   const undated: T[] = [];
-  for (const project of sortBySoonestEnd(projects)) {
+  const sort = newestFirst ? sortByLatestEnd : sortBySoonestEnd;
+  for (const project of sort(projects)) {
     if (!project.startQuarter) {
       undated.push(project);
       continue;
@@ -88,15 +98,22 @@ export function groupByQuarter<T extends Groupable>(
       groups.set(quarter, [...(groups.get(quarter) ?? []), project]);
     }
   }
-  const dated = [...groups.keys()]
-    .sort()
-    .map((quarter) => ({ label: formatQuarter(quarter), projects: groups.get(quarter)! }));
+  const quarters = [...groups.keys()].sort();
+  if (newestFirst) quarters.reverse();
+  const dated = quarters.map((quarter) => ({
+    label: formatQuarter(quarter),
+    projects: groups.get(quarter)!,
+  }));
   return undated.length > 0 ? [...dated, { label: undatedLabel, projects: undated }] : dated;
 }
 
-export function groupByInitiative<T extends Groupable>(projects: T[]): ProjectGroup<T>[] {
+export function groupByInitiative<T extends Groupable>(
+  projects: T[],
+  { newestFirst = false } = {}
+): ProjectGroup<T>[] {
   const groups = new Map<string, T[]>();
-  for (const project of sortBySoonestEnd(projects)) {
+  const sort = newestFirst ? sortByLatestEnd : sortBySoonestEnd;
+  for (const project of sort(projects)) {
     const key = project.initiativeName ?? "";
     groups.set(key, [...(groups.get(key) ?? []), project]);
   }

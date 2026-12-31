@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HangoutCarItem, HangoutDetail, HangoutTransitItem } from "@/lib/hangouts";
-import { whoCame } from "@/lib/who-came";
+import { ridersFor, whoCame } from "@/lib/who-came";
 
 const person = (id: string, name: string) => ({
   userId: id,
@@ -17,7 +17,7 @@ const attendee = (id: string, name: string, status = "GOING", commute: string | 
     commute,
     needsRide: { pickup: false, dropoff: false },
   }) as HangoutDetail["attendees"][number];
-const car = (over: Partial<HangoutCarItem> = {}): HangoutCarItem => ({
+const car: HangoutCarItem = {
   id: "car1",
   seats: 4,
   startAddress: null,
@@ -28,11 +28,10 @@ const car = (over: Partial<HangoutCarItem> = {}): HangoutCarItem => ({
   commonLon: null,
   schedule: null,
   driver: person("maya", "Maya"),
-  riders: [],
+  riders: [{ ...person("dev", "Dev"), atCommonPoint: false }],
   pickups: [],
   dropoffs: [],
-  ...over,
-});
+};
 const transit = (userId: string, direction: "PICKUP" | "DROPOFF"): HangoutTransitItem => ({
   userId,
   name: userId,
@@ -51,56 +50,84 @@ const base = {
   attendees: [
     attendee("maya", "Maya"),
     attendee("dev", "Dev"),
-    attendee("ines", "Ines", "GOING", "Walked there"),
+    attendee("ines", "Ines", "GOING", "Walked"),
+    attendee("sam", "sam.r@example.com"),
     attendee("zed", "Zed", "NOT_GOING"),
   ],
   guests: [
     { id: "g1", name: "Theo", plusOneOfId: "ines", carId: "car1", commute: null },
-    { id: "g2", name: "Sam", plusOneOfId: "dev", carId: null, commute: null },
-    { id: "g3", name: "Pat", plusOneOfId: null, carId: null, commute: "Walked there" },
+    { id: "g2", name: "Pat", plusOneOfId: null, carId: null, commute: "Lives next door" },
   ],
-  cars: [car({ riders: [{ ...person("dev", "Dev"), atCommonPoint: false }] })],
-  transit: [transit("dev", "DROPOFF"), transit("ines", "PICKUP")],
+  cars: [car],
+  transit: [transit("ines", "PICKUP"), transit("dev", "DROPOFF")],
+  stops: [{ title: "Park" }, { title: "Diner" }] as HangoutDetail["stops"],
 };
 
 describe("whoCame", () => {
-  it("lists only members who went, and counts members and guests", () => {
+  it("lists members who went and all guests by name, shortening a bare email", () => {
     const came = whoCame(base);
-    expect(came.rows.map((row) => row.name)).toEqual(["Maya", "Dev", "Ines"]);
-    expect(came.headcount).toEqual({ members: 3, guests: 3 });
+    expect(came.members.map((m) => m.name)).toEqual(["Maya", "Dev", "Ines", "sam.r"]);
+    expect(came.guests.map((g) => g.name)).toEqual(["Theo", "Pat"]);
+  });
+});
+
+describe("ridersFor", () => {
+  it("lists each car with who rode, and transit riders for that direction only", () => {
+    const there = ridersFor(base, "PICKUP");
+    expect(there.cars).toEqual([
+      { id: "car1", index: 0, driver: "Maya", riders: ["Dev", "Theo"], route: null },
+    ]);
+    const started = { ...base, cars: [{ ...car, startAddress: "1 Elm St, Toronto" }] };
+    expect(ridersFor(started, "PICKUP").cars[0].route).toEqual({ from: "1 Elm St", to: "Park" });
+    expect(ridersFor(started, "DROPOFF").cars[0].route).toEqual({ from: "Diner", to: "1 Elm St" });
+    expect(there.transit.map((t) => [t.name, t.index])).toEqual([["ines", 0]]);
+    const home = ridersFor(base, "DROPOFF");
+    expect(home.transit.map((t) => [t.name, t.index])).toEqual([["dev", 1]]);
   });
 
-  it("shows the driver with who rode along, guests included", () => {
-    const [maya] = whoCame(base).rows;
-    expect(maya.drove).toBe(true);
-    expect(maya.there).toEqual({ kind: "drove", passengers: ["Dev", "Theo"] });
+  it("keeps everyone with no car or transit, with their note", () => {
+    expect(ridersFor(base, "PICKUP").others).toEqual([
+      { id: "sam", name: "sam.r", note: null },
+      { id: "g2", name: "Pat", note: "Lives next door" },
+    ]);
+    expect(ridersFor(base, "DROPOFF").others.map((o) => o.name)).toEqual(["Ines", "sam.r", "Pat"]);
   });
+});
 
-  it("shows a rider with their driver, and a transit leg from the stored row", () => {
-    const [, dev] = whoCame(base).rows;
-    expect(dev.there).toEqual({ kind: "rode", driver: "Maya" });
-    expect(dev.back).toMatchObject({ kind: "transit", row: { direction: "DROPOFF" } });
-  });
+describe("ridersFor with guests travelling", () => {
+  const host = {
+    ...car,
+    id: "car2",
+    startAddress: "9 Venue Ave",
+    driver: person("g9", "Host"),
+    riders: [],
+    pickups: [
+      {
+        ...person("g8", "Nadia"),
+        pointKind: "COMMON" as const,
+        viaUserId: null,
+        commonLabel: "Elm",
+        commonLat: 1,
+        commonLon: 2,
+      },
+    ],
+  };
+  const detail = {
+    ...base,
+    guests: [
+      { id: "g8", name: "Nadia", plusOneOfId: null, carId: null, commute: null },
+      { id: "g9", name: "Host", plusOneOfId: null, carId: null, commute: null },
+    ],
+    cars: [host],
+    transit: [],
+    stops: [{ title: "Party", address: "9 Venue Ave" }] as HangoutDetail["stops"],
+  };
 
-  it("says none when nothing was recorded, and keeps the note", () => {
-    const ines = whoCame(base).rows[2];
-    expect(ines.there).toMatchObject({ kind: "transit" });
-    expect(ines.back).toEqual({ kind: "none" });
-    expect(ines.note).toBe("Walked there");
-  });
-
-  it("puts each guest under the member who brought them, with the car they rode in", () => {
-    const { rows, otherGuests } = whoCame(base);
-    expect(rows[2].guests).toEqual([{ id: "g1", name: "Theo", rodeWith: "Maya", note: null }]);
-    expect(rows[1].guests).toEqual([{ id: "g2", name: "Sam", rodeWith: null, note: null }]);
-    expect(otherGuests).toEqual([{ id: "g3", name: "Pat", rodeWith: null, note: "Walked there" }]);
-  });
-
-  it("lists a guest whose member did not go among the others", () => {
-    const { otherGuests } = whoCame({
-      ...base,
-      guests: [{ id: "g4", name: "Kit", plusOneOfId: "zed", carId: null, commute: null }],
-    });
-    expect(otherGuests).toEqual([{ id: "g4", name: "Kit", rodeWith: null, note: null }]);
+  it("counts a guest driver and a guest pick-up, and drops a host's empty trip home", () => {
+    const there = ridersFor(detail, "PICKUP");
+    expect(there.cars).toMatchObject([{ driver: "Host", riders: ["Nadia"], route: null }]);
+    expect(there.others.map((o) => o.name)).not.toContain("Host");
+    expect(there.others.map((o) => o.name)).not.toContain("Nadia");
+    expect(ridersFor(detail, "DROPOFF").cars).toEqual([]);
   });
 });

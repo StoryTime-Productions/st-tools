@@ -28,23 +28,27 @@ describe("AdminLayout", () => {
     vi.clearAllMocks();
   });
 
-  it("calls notFound for non-admin users", async () => {
+  it("tells a member it is for admins, without rendering the page", async () => {
     const { default: AdminLayout, getCurrentUser, notFound } = await loadAdminLayoutModule();
 
-    getCurrentUser.mockResolvedValueOnce({
-      id: "11111111-1111-4111-8111-111111111111",
-      name: "Member",
-      email: "member@example.com",
-      avatarUrl: null,
-      role: "MEMBER",
-    });
+    getCurrentUser.mockResolvedValueOnce({ id: "u1", role: "MEMBER" });
+    render(await AdminLayout({ children: <div>child</div> }));
 
+    expect(screen.getByText(/Only admins can manage members/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to Overview" })).toHaveAttribute("href", "/");
+    expect(screen.queryByText("child")).not.toBeInTheDocument();
+    expect(notFound).not.toHaveBeenCalled();
+  });
+
+  it("calls notFound when nobody is signed in", async () => {
+    const { default: AdminLayout, getCurrentUser, notFound } = await loadAdminLayoutModule();
+
+    getCurrentUser.mockResolvedValueOnce(null);
     notFound.mockImplementationOnce(() => {
       throw new Error("NOT_FOUND");
     });
 
     await expect(AdminLayout({ children: <div>child</div> })).rejects.toThrowError("NOT_FOUND");
-    expect(notFound).toHaveBeenCalled();
   });
 
   it("renders workspace shell for admins", async () => {
@@ -64,7 +68,7 @@ describe("AdminLayout", () => {
     expect(workspaceShell).toHaveBeenCalledWith(
       expect.objectContaining({
         activeNav: "members",
-        title: "Admin",
+        title: "Members",
       }),
       undefined
     );

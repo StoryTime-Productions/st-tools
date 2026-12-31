@@ -68,7 +68,7 @@ export function CardPhotoPicker({
             <RadioGroupItem id={`${ids}-auto`} value={AUTOMATIC} />
             First photo in the folder
           </label>
-          <div className="grid max-h-56 grid-cols-3 gap-2 overflow-y-auto p-1 sm:grid-cols-4">
+          <div className="grid max-h-80 auto-rows-max grid-cols-3 gap-2 overflow-y-auto p-1 sm:grid-cols-4">
             {photos.map((photo, index) => (
               <label
                 key={photo.id}

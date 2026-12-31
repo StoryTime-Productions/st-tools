@@ -14,11 +14,9 @@ import type { BucketItemView } from "@/lib/bucket-list-core";
 export function EditHangoutDetails({
   item,
   members,
-  threadUrl,
 }: {
   item: BucketItemView;
   members: EventMember[];
-  threadUrl: string;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -35,7 +33,7 @@ export function EditHangoutDetails({
         <BucketItemDialog
           item={item}
           members={members}
-          threadUrl={threadUrl}
+          onHangoutPage
           open
           returnFocusTo={() => button.current}
           onOpenChange={(open) => {

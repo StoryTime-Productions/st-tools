@@ -233,7 +233,12 @@ export function buildCommuteMap(
           ? [{ trip, path: drawable }]
           : [];
       });
-      const drawn = needsStart ? [] : dashed ? guides : roads;
+      // a host who drives nobody home goes nowhere: a line under ~100 m is no trip to draw
+      const drawn = (needsStart ? [] : dashed ? guides : roads).filter(({ path }) =>
+        path.some(
+          ([lat, lon]) => Math.abs(lat - path[0][0]) > 0.001 || Math.abs(lon - path[0][1]) > 0.001
+        )
+      );
       return {
         id: car.id,
         color: CAR_COLORS[index % CAR_COLORS.length],
@@ -247,4 +252,28 @@ export function buildCommuteMap(
       };
     }),
   };
+}
+
+/**
+ * A line drawn in screen pixels, moved `px` to the right of its direction of travel, so routes that
+ * share a road sit side by side. Travelling opposite ways, two lines move to opposite sides.
+ */
+export function offsetPath(points: { x: number; y: number }[], px: number) {
+  if (px === 0) return points;
+  // the unit normal on the right of each segment (screen y grows downwards)
+  const normals = points.slice(1).map((to, i) => {
+    const [dx, dy] = [to.x - points[i].x, to.y - points[i].y];
+    const length = Math.hypot(dx, dy);
+    return length === 0 ? null : { x: -dy / length, y: dx / length };
+  });
+  return points.map((point, i) => {
+    const before = normals.slice(0, i).findLast((n) => n !== null) ?? null;
+    const after = normals.slice(i).find((n) => n !== null) ?? null;
+    const x = (before?.x ?? 0) + (after?.x ?? 0);
+    const y = (before?.y ?? 0) + (after?.y ?? 0);
+    const length = Math.hypot(x, y);
+    // at a hairpin the two normals cancel out; keep to one side of it
+    const normal = length < 0.001 ? (after ?? before) : { x: x / length, y: y / length };
+    return normal ? { x: point.x + normal.x * px, y: point.y + normal.y * px } : point;
+  });
 }

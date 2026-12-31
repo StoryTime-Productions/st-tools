@@ -110,15 +110,9 @@ async function loadHub() {
     NewProjectDialog: () => <button type="button">New project</button>,
   }));
   vi.doMock("@/app/hub/_components/project-overview", () => ({
-    ProjectOverview: ({
-      projects,
-      hangouts,
-    }: {
-      projects: Array<{ title: string }>;
-      hangouts: Array<{ title: string }>;
-    }) => (
+    ProjectOverview: ({ projects }: { projects: Array<{ title: string }> }) => (
       <ul data-testid="overview">
-        {[...hangouts, ...projects].map((item) => (
+        {projects.map((item) => (
           <li key={item.title}>{item.title}</li>
         ))}
       </ul>
@@ -254,7 +248,10 @@ async function loadHub() {
     ),
   }));
 
-  const { default: HubLayout } = await import("@/app/hub/layout");
+  const { default: HubLayout } = await import("@/app/hub/calendar/layout");
+  const { default: HangoutLayout } = await import("@/app/hub/hangouts/layout");
+  const { default: ProjectLayout } = await import("@/app/hub/projects/layout");
+  const { HubShell } = await import("@/app/hub/_components/hub-shell");
   const { default: CalendarPage } = await import("@/app/hub/calendar/page");
   const { default: HubPage } = await import("@/app/hub/page");
   const { default: ProjectPage } = await import("@/app/hub/projects/[projectId]/page");
@@ -266,6 +263,9 @@ async function loadHub() {
     hangouts,
     bucket,
     HubLayout,
+    HangoutLayout,
+    ProjectLayout,
+    HubShell,
     HubPage,
     CalendarPage,
     ProjectPage,
@@ -282,23 +282,31 @@ describe("hub pages", () => {
     vi.clearAllMocks();
   });
 
-  it("wraps hub pages in the workspace shell and redirects signed-out users", async () => {
-    const { HubLayout, HubPage, ProjectPage, getCurrentUser, workspaceShell } = await loadHub();
+  it("wraps each area in the shell with its own navigation entry", async () => {
+    const loaded = await loadHub();
+    const { HubShell, HubPage, ProjectPage, getCurrentUser } = loaded;
+    const children = <p>child</p>;
 
     getCurrentUser.mockResolvedValue(null);
-    await expect(HubLayout({ children: <div /> })).rejects.toThrow("REDIRECT");
+    await expect(HubShell({ activeNav: "calendar", title: "Calendar", children })).rejects.toThrow(
+      "REDIRECT"
+    );
     await expect(HubPage()).rejects.toThrow("REDIRECT");
     await expect(ProjectPage({ params: Promise.resolve({ projectId: "p1" }) })).rejects.toThrow(
       "REDIRECT"
     );
 
+    expect(loaded.HubLayout({ children }).props).toMatchObject({ activeNav: "calendar" });
+    expect(loaded.HangoutLayout({ children }).props).toMatchObject({ activeNav: "bucket-list" });
+    expect(loaded.ProjectLayout({ children }).props).toMatchObject({ activeNav: "projects" });
+
     getCurrentUser.mockResolvedValue(member);
-    render(await HubLayout({ children: <p>child</p> }));
+    render(await HubShell({ activeNav: "calendar", title: "Calendar", children }));
     expect(screen.getByText("child")).toBeInTheDocument();
-    expect(workspaceShell.mock.calls[0][0]).toMatchObject({ activeNav: "hub", title: "Hub" });
+    expect(loaded.workspaceShell.mock.calls[0][0]).toMatchObject({ title: "Calendar" });
   });
 
-  it("loads the viewer's calendar cards under the Calendar tab", async () => {
+  it("loads the viewer's calendar cards", async () => {
     const { CalendarPage, getCurrentUser, lib } = await loadHub();
 
     getCurrentUser.mockResolvedValue(null);
@@ -308,8 +316,6 @@ describe("hub pages", () => {
     render(await CalendarPage());
     expect(lib.getCalendarCards).toHaveBeenCalledWith(member);
     expect(screen.getByTestId("calendar")).toHaveTextContent(/^1 2 \d{4}-\d{2}-\d{2}$/);
-    expect(screen.getByRole("link", { name: "Calendar" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute("href", "/hub");
   });
 
   it("shows members an empty state without admin controls", async () => {
@@ -446,20 +452,14 @@ describe("hub pages", () => {
     expect(screen.getByRole("link", { name: /Undated/ })).not.toHaveTextContent("Due");
   });
 
-  it("passes hangouts to the overview and offers admins the project create only", async () => {
-    const { HubPage, getCurrentUser, hangouts } = await loadHub();
+  it("offers admins a new project and no hangout on the Projects page", async () => {
+    const { HubPage, getCurrentUser } = await loadHub();
     getCurrentUser.mockResolvedValue(admin);
 
-    const { unmount } = render(await HubPage());
-    expect(screen.getByText(/Plan a hangout from a bucket-list item/)).toBeInTheDocument();
-    unmount();
-
-    hangouts.getHangoutSummaries.mockResolvedValue([HANGOUT]);
     render(await HubPage());
-    // hangouts are made from a bucket-list item, so the Hub offers no create-hangout button
+    expect(screen.getByText("Create a project to start planning.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /new hangout/i })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "New project" })).toBeInTheDocument();
-    expect(screen.getByTestId("overview")).toHaveTextContent("Beach day");
   });
 
   it("renders a hangout for members, admins and after cancelling", async () => {
@@ -684,8 +684,9 @@ describe("hub pages", () => {
       ],
     });
     render(await HangoutPage(params()));
-    expect(screen.getByText("Commute map")).toBeInTheDocument();
-    expect(screen.getByTestId("carpools")).toBeInTheDocument();
+    expect(screen.getByTestId("commute-map")).toBeInTheDocument();
+    // over: the commute section lists who travelled, so there is no carpool editor
+    expect(screen.queryByTestId("carpools")).not.toBeInTheDocument();
   });
 
   it("shows who came once a hangout has ended, or when someone was brought along", async () => {
@@ -703,7 +704,7 @@ describe("hub pages", () => {
     });
     const done = render(await HangoutPage(params()));
     expect(screen.getByRole("heading", { level: 2, name: "Who came" })).toBeInTheDocument();
-    expect(screen.getByText("Guest of Maya")).toBeInTheDocument();
+    expect(screen.getByText("Theo")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Who came" })).toHaveAttribute("href", "#who-came");
     done.unmount();
 

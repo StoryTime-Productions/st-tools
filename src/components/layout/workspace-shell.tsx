@@ -5,6 +5,7 @@ import type { Role } from "@prisma/client";
 import type { LucideIcon } from "lucide-react";
 import {
   BookOpen,
+  CalendarDays,
   Clock3,
   Compass,
   FolderKanban,
@@ -28,7 +29,8 @@ import { cn } from "@/lib/utils";
 export type WorkspaceNavKey =
   | "overview"
   | "boards"
-  | "hub"
+  | "projects"
+  | "calendar"
   | "bucket-list"
   | "focus"
   | "profile"
@@ -247,10 +249,17 @@ export function WorkspaceShell({
     },
     {
       href: "/hub",
-      label: "Hub",
-      caption: "Projects, hangouts and calendar",
+      label: "Projects",
+      caption: "What the team is building",
       icon: Compass,
-      key: "hub",
+      key: "projects",
+    },
+    {
+      href: "/hub/calendar",
+      label: "Calendar",
+      caption: "Hangouts and due cards",
+      icon: CalendarDays,
+      key: "calendar",
     },
     {
       href: "/bucket-list",

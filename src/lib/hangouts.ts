@@ -139,6 +139,8 @@ export interface HangoutCarItem {
   dropoffs: CarPassenger[];
 }
 
+const GUEST_SELECT = { id: true, name: true } as const;
+
 const PERSON_SELECT = {
   id: true,
   name: true,
@@ -165,6 +167,15 @@ function person(user: {
   };
 }
 
+/** A guest stands where a member does in a car or on transit: their guest id, and no home. */
+function memberOrGuest(
+  user: Parameters<typeof person>[0] | null,
+  guest: { id: string; name: string } | null
+) {
+  // the database allows exactly one of the two
+  return person(user ?? { ...guest!, email: "", homeAddress: null, homeLat: null, homeLon: null });
+}
+
 export interface HangoutStopItem {
   id: string;
   type: StopType;
@@ -180,8 +191,6 @@ export interface HangoutStopItem {
   costItemId: string | null;
 }
 
-const SHARE_MONEY = { status: true, amountCents: true, paidCents: true } as const;
-
 const STOP_SELECT = {
   id: true,
   type: true,
@@ -196,35 +205,6 @@ const STOP_SELECT = {
   cashCents: true,
   costItemId: true,
 } as const;
-
-export async function getHangoutSummaries(viewerId: string): Promise<HangoutCardInfo[]> {
-  const hangouts = await prisma.hangout.findMany({
-    select: {
-      id: true,
-      title: true,
-      coverImageUrl: true,
-      status: true,
-      startSlot: true,
-      availabilityDeadline: true,
-      availability: { where: { userId: viewerId }, select: { userId: true } },
-      stops: { select: { durationMinutes: true, arriveBy: true }, orderBy: { position: "asc" } },
-      costs: { select: { shares: { select: SHARE_MONEY } } },
-    },
-    orderBy: { createdAt: "desc" },
-  });
-  return hangouts.map(({ stops, costs, availability, availabilityDeadline, ...hangout }) => {
-    const unpaid = unpaidCount(costs.flatMap((cost) => cost.shares));
-    return {
-      ...hangout,
-      unpaid,
-      phase: hangoutPhase(hangout, stops, unpaid),
-      availabilityDeadline: availabilityDeadline?.toISOString() ?? null,
-      responded: availability.length > 0,
-      toConfirm: costs.flatMap((cost) => cost.shares).filter((share) => share.status === "SENT")
-        .length,
-    };
-  });
-}
 
 /** True once a Scheduled hangout's end time has passed; edits and attendance freeze then (L3). */
 export async function hangoutEnded(hangoutId: string) {
@@ -285,6 +265,7 @@ export async function getHangoutDetail(hangoutId: string): Promise<HangoutDetail
           destLon: true,
           route: true,
           user: { select: { id: true, name: true, email: true } },
+          guest: { select: GUEST_SELECT },
         },
         orderBy: { user: { name: "asc" } },
       },
@@ -301,6 +282,7 @@ export async function getHangoutDetail(hangoutId: string): Promise<HangoutDetail
           commonLon: true,
           schedule: true,
           driver: { select: PERSON_SELECT },
+          driverGuest: { select: GUEST_SELECT },
           riders: {
             select: { atCommonPoint: true, user: { select: PERSON_SELECT } },
             orderBy: { user: { name: "asc" } },
@@ -314,6 +296,7 @@ export async function getHangoutDetail(hangoutId: string): Promise<HangoutDetail
               commonLat: true,
               commonLon: true,
               user: { select: PERSON_SELECT },
+              guest: { select: GUEST_SELECT },
             },
             orderBy: { user: { name: "asc" } },
           },
@@ -368,12 +351,12 @@ export async function getHangoutDetail(hangoutId: string): Promise<HangoutDetail
         name: user.name ?? user.email,
       })),
     })),
-    cars: cars.map(({ driver, riders, passengers, schedule, ...car }) => {
+    cars: cars.map(({ driver, driverGuest, riders, passengers, schedule, ...car }) => {
       const listed = (direction: RideDirection): CarPassenger[] =>
         passengers
           .filter((passenger) => passenger.direction === direction)
           .map((passenger) => ({
-            ...person(passenger.user),
+            ...memberOrGuest(passenger.user, passenger.guest),
             pointKind: passenger.pointKind,
             viaUserId: passenger.viaUserId,
             commonLabel: passenger.commonLabel,
@@ -383,25 +366,25 @@ export async function getHangoutDetail(hangoutId: string): Promise<HangoutDetail
       return {
         ...car,
         schedule: schedule as CarSchedule | null,
-        driver: person(driver),
+        driver: memberOrGuest(driver, driverGuest),
         riders: riders.map(({ atCommonPoint, user }) => ({ ...person(user), atCommonPoint })),
         pickups: listed("PICKUP"),
         dropoffs: listed("DROPOFF"),
       };
     }),
-    transit: transit.map(({ user, route, ...row }) => ({
+    transit: transit.map(({ user, guest, route, ...row }) => ({
       ...row,
       route: route as TransitRoute | null,
-      userId: user.id,
-      name: user.name ?? user.email,
+      userId: user?.id ?? guest!.id,
+      name: user ? (user.name ?? user.email) : guest!.name,
     })),
     attendees: attendees.map(({ userId, status, commute, user }) => {
       const covered = (direction: RideDirection) =>
         cars.some(
           (car) =>
-            car.driver.id === userId ||
-            car.passengers.some((p) => p.direction === direction && p.user.id === userId)
-        ) || transit.some((t) => t.direction === direction && t.user.id === userId);
+            car.driver?.id === userId ||
+            car.passengers.some((p) => p.direction === direction && p.user?.id === userId)
+        ) || transit.some((t) => t.direction === direction && t.user?.id === userId);
       return {
         userId,
         status,

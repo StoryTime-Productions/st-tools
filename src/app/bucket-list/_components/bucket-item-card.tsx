@@ -11,7 +11,6 @@ import {
   MapPin,
   MoreHorizontal,
   Pencil,
-  Sun,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -35,13 +34,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   canManageItem,
-  seasonLabel,
   slotDateLabel,
   statusLabel,
   type BucketItemView,
   type BucketStatus,
 } from "@/lib/bucket-list-core";
-import { projectInitials } from "@/lib/hub-format";
+import { formatDeadline, projectInitials } from "@/lib/hub-format";
 import { cn } from "@/lib/utils";
 
 const STATUS_ICON: Record<BucketStatus, typeof Circle> = {
@@ -49,6 +47,19 @@ const STATUS_ICON: Record<BucketStatus, typeof Circle> = {
   IN_PLAN: CalendarClock,
   DONE: CheckCircle2,
 };
+
+// an ended hangout stays in In plan until the bot moves it to Done
+const PHASE_LABEL = {
+  COLLECTING: "Collecting availability",
+  SCHEDULED: "Scheduled",
+  SETTLING_UP: "Ended",
+  DONE: "Ended",
+};
+
+function answerBy(item: BucketItemView) {
+  const deadline = item.hangoutState?.deadline;
+  return deadline ? `Answer by ${formatDeadline(deadline)}` : "No date yet";
+}
 
 export function BucketItemCard({
   item,
@@ -63,6 +74,7 @@ export function BucketItemCard({
   const [isPending, startTransition] = useTransition();
   const [editing, setEditing] = useState(false);
   const [planning, setPlanning] = useState(false);
+  const [brokenCover, setBrokenCover] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
   // the menu item that opens the edit dialog or the delete confirm is gone by the time they close
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -73,7 +85,6 @@ export function BucketItemCard({
   // only an admin turns a To do item into a hangout; nobody moves an item between columns by hand
   const canPlan = viewer.role === "ADMIN" && item.status === "TODO";
   const StatusIcon = STATUS_ICON[item.status];
-  const season = seasonLabel(item.season, item.seasonYear);
 
   function handlePlanOpenChange(open: boolean) {
     setPlanning(open);
@@ -183,7 +194,16 @@ export function BucketItemCard({
   }
 
   return (
-    <article className="border-border/70 bg-background/85 relative flex items-start gap-1 rounded-3xl border p-3 pr-2">
+    <article className="border-border/70 bg-background/85 relative flex flex-wrap items-start gap-1 overflow-hidden rounded-3xl border p-3 pr-2">
+      {item.hangoutCoverUrl && !brokenCover ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={item.hangoutCoverUrl}
+          alt=""
+          onError={() => setBrokenCover(true)}
+          className="bg-muted -mx-3 -mt-3 mr-[-0.5rem] mb-1 h-24 w-[calc(100%+1.25rem)] max-w-none object-cover"
+        />
+      ) : null}
       <div
         className={cn(
           "flex size-11 shrink-0 items-center justify-center sm:size-9",
@@ -195,7 +215,7 @@ export function BucketItemCard({
       </div>
 
       <div className="min-w-0 flex-1 space-y-2 py-1.5">
-        <h3 className="font-medium break-words">
+        <h4 className="font-medium break-words">
           <Link
             href={`/bucket-list?item=${item.id}`}
             scroll={false}
@@ -204,7 +224,7 @@ export function BucketItemCard({
           >
             {item.title}
           </Link>
-        </h3>
+        </h4>
         {(item.description ?? item.notes) ? (
           <p className="text-sm leading-6 break-words whitespace-pre-line">
             {item.description ?? item.notes}
@@ -223,19 +243,20 @@ export function BucketItemCard({
           >
             <CalendarDays aria-hidden="true" className="size-4 shrink-0" />
             <span className="sr-only">Hangout: </span>
-            {item.hangoutSlot ? slotDateLabel(item.hangoutSlot) : "Collecting availability"}
+            {item.hangoutSlot ? slotDateLabel(item.hangoutSlot) : answerBy(item)}
             {item.hangoutTitle && item.hangoutTitle !== item.title ? ` · ${item.hangoutTitle}` : ""}
           </Link>
         ) : null}
-        {season || item.tags.length > 0 ? (
+        {item.hangoutState ? (
           <div className="flex flex-wrap items-center gap-1.5">
-            {season ? (
-              <Badge variant="outline">
-                <Sun aria-hidden="true" />
-                <span className="sr-only">Season: </span>
-                {season}
-              </Badge>
+            <Badge variant="secondary">{PHASE_LABEL[item.hangoutState.phase]}</Badge>
+            {item.hangoutState.deadlinePassed ? (
+              <Badge variant="outline">Deadline passed</Badge>
             ) : null}
+          </div>
+        ) : null}
+        {item.tags.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
             {item.tags.map((tag) => (
               <Badge key={tag} variant="outline">
                 {tag}
