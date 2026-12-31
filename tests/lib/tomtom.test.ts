@@ -220,10 +220,18 @@ describe("geocodeAddress", () => {
     expect(fetchMock.mock.calls[0][0]).not.toContain("computeBestOrder");
   });
 
-  it("reports leg routing failures", async () => {
-    fetchMock.mockResolvedValueOnce(reply(429, {}));
+  it("waits out a rate limit before giving up", async () => {
+    fetchMock.mockResolvedValueOnce(reply(429, {})).mockResolvedValueOnce(reply(500, {}));
     await expect(routeLegs([A, B], new Date(0))).resolves.toEqual({
-      error: "Routing failed (429)",
+      error: "Routing failed (500)",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports leg routing failures", async () => {
+    fetchMock.mockResolvedValueOnce(reply(500, {}));
+    await expect(routeLegs([A, B], new Date(0))).resolves.toEqual({
+      error: "Routing failed (500)",
     });
     fetchMock.mockRejectedValueOnce(new Error("offline"));
     await expect(routeLegs([A, B], new Date(0))).resolves.toEqual({ error: "Routing failed" });
