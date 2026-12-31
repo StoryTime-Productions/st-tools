@@ -66,7 +66,7 @@ const focusable = (line: import("leaflet").Polyline, label: string) => {
 };
 
 export function CommuteMap({
-  data,
+  data: latest,
   hasKey,
   riders,
 }: {
@@ -77,6 +77,9 @@ export function CommuteMap({
 }) {
   const container = useRef<HTMLDivElement>(null);
   const dark = useTheme().resolvedTheme === "dark";
+  // every re-fetch of the page hands over a new object; redraw only when what it says has changed
+  const [data, setData] = useState(latest);
+  if (JSON.stringify(latest) !== JSON.stringify(data)) setData(latest);
   const [phase, setPhase] = useState<Phase>("there");
   // whose line is picked out; null draws everyone's
   const [only, setOnly] = useState<string | null>(null);
