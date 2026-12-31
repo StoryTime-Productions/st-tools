@@ -1,3 +1,5 @@
+import { actingAs } from "@/lib/api-actor";
+import { locateAddress } from "@/lib/tomtom";
 import {
   HangoutStatus,
   PassengerPointKind,
@@ -144,6 +146,45 @@ const TRANSIT = {
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** The router refuses times in the past: the same weekday and clock time in a coming week. */
+const weeksAhead = (from: Date) =>
+  Math.max(0, Math.ceil((Date.now() - from.getTime()) / WEEK_MS + 1) * WEEK_MS);
+
+/** Looks up again the stops and car starts that have an address but never got a map position. */
+export async function locateMissing(hangoutId: string) {
+  const unplaced = { hangoutId, lat: null, address: { not: null } };
+  const [stops, cars] = await Promise.all([
+    prisma.hangoutStop.findMany({ where: unplaced, select: { id: true, address: true } }),
+    prisma.hangoutCar.findMany({
+      where: { hangoutId, startLat: null, startAddress: { not: null } },
+      select: { id: true, startAddress: true },
+    }),
+  ]);
+  const missed: string[] = [];
+  const find = async (address: string) => {
+    const found = await locateAddress(address);
+    if (found && !("error" in found) && found.lat !== null && found.lon !== null) {
+      return { lat: found.lat, lon: found.lon };
+    }
+    missed.push(address);
+    return null;
+  };
+  for (const stop of stops) {
+    const at = await find(stop.address!);
+    if (at) await prisma.hangoutStop.update({ where: { id: stop.id }, data: at });
+  }
+  for (const car of cars) {
+    const at = await find(car.startAddress!);
+    if (at) {
+      await prisma.hangoutCar.update({
+        where: { id: car.id },
+        data: { startLat: at.lat, startLon: at.lon },
+      });
+    }
+  }
+  return missed;
+}
+
 /** Plan every transit rider's trip for a scheduled hangout and store it on their row. */
 export async function recomputeTransit(hangoutId: string) {
   const hangout = await prisma.hangout.findUnique({
@@ -160,10 +201,16 @@ export async function recomputeTransit(hangoutId: string) {
     },
   });
   if (hangout?.status !== HangoutStatus.SCHEDULED || !hangout.startSlot) return;
-  // A past hangout keeps the commute it was written with; re-planning would replace it with today's.
-  if (hangout.backfilledAt) return;
+  // A past hangout keeps the commute it was written with, unless a token is correcting it.
+  if (hangout.backfilledAt && !actingAs()) return;
   const { instant, first, last } = placeStops(hangout.startSlot, hangout.stops);
-  await routeTransits(hangout.transit, first, last, instant);
+  const shift = actingAs() ? weeksAhead(instant(0)) : 0;
+  await routeTransits(
+    hangout.transit,
+    first,
+    last,
+    (minutes) => new Date(instant(minutes).getTime() + shift)
+  );
 }
 
 /** Route every car of a scheduled hangout both ways and store the result on the car. */
@@ -206,12 +253,13 @@ export async function recomputeRoutes(hangoutId: string, { past = false } = {}) 
     },
   });
   if (hangout?.status !== HangoutStatus.SCHEDULED || !hangout.startSlot) return;
-  // a past hangout is routed once, when it is written; later changes leave it as it was
+  const { startDay, instant, placed, first, last } = placeStops(hangout.startSlot, hangout.stops);
+  // a token correcting an event that already started routes it as a past one
+  past ||= Boolean(actingAs()) && instant(0).getTime() < Date.now();
+  // a past hangout is routed once, when it is written; later changes in the app leave it as it was
   if (hangout.backfilledAt && !past) return;
 
-  const { startDay, instant, placed, first, last } = placeStops(hangout.startSlot, hangout.stops);
-  // the router refuses times in the past: ask for the same weekday and clock time in a coming week
-  const shift = past ? Math.ceil((Date.now() - instant(0).getTime()) / WEEK_MS + 1) * WEEK_MS : 0;
+  const shift = past ? weeksAhead(instant(0)) : 0;
   const asked = (minutes: number) => new Date(instant(minutes).getTime() + shift);
 
   // Forecast at the arrival stop for the way there and at the last stop's end for the way home.

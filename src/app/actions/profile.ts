@@ -88,7 +88,9 @@ export async function updateHomeAddressAction(
     where: { id: user.id },
     select: { homeAddress: true, homeLat: true },
   });
-  const home = pickedHome(parsed.data, current?.homeAddress ?? null, position.data);
+  // one saved before it could be placed does not count as unchanged
+  const previous = current?.homeLat == null ? null : current.homeAddress;
+  const home = pickedHome(parsed.data, previous, position.data);
   if (home && "error" in home) return { error: home.error! };
   if (home) {
     await prisma.user.update({
