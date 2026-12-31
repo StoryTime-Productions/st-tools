@@ -360,6 +360,9 @@ export function StopDialog({
               <Label htmlFor={id("time")}>Arrive-by time (EST)</Label>
               <Input id={id("time")} type="time" value={form.time} onChange={set("time")} />
             </div>
+            <p className="text-muted-foreground col-span-full text-xs">
+              Arrive-by is optional. Blank starts when the previous stop ends.
+            </p>
           </div>
           <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
             <div className="space-y-2">

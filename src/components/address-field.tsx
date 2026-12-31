@@ -130,7 +130,7 @@ export function AddressField({
       </Command>
       <p role="status" className={noMatch ? "text-muted-foreground text-xs" : "sr-only"}>
         {noMatch
-          ? "No matches. Check the spelling."
+          ? "No suggestions. Pick one to save; try again later if none appear."
           : open
             ? `${suggestions.length} address suggestions`
             : ""}

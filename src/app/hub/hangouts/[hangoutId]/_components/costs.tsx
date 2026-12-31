@@ -376,7 +376,7 @@ export function CostDialog({
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{item ? "Edit cost" : "Add a cost"}</DialogTitle>
-          <DialogDescription>Split evenly between the people you pick.</DialogDescription>
+          <DialogDescription>Split between the picked people who are Going.</DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
