@@ -1,3 +1,4 @@
+import { actingAs } from "@/lib/api-actor";
 import type {
   AttendanceStatus,
   HangoutStatus,
@@ -206,8 +207,16 @@ const STOP_SELECT = {
   costItemId: true,
 } as const;
 
-/** True once a Scheduled hangout's end time has passed; edits and attendance freeze then (L3). */
+/**
+ * True when a hangout is closed to edits: it is over (L3). An API token may change any event, past
+ * ones included, so nothing is closed to it.
+ */
 export async function hangoutEnded(hangoutId: string) {
+  return !actingAs() && hasEnded(hangoutId);
+}
+
+/** True once a Scheduled hangout's end time has passed, whoever is asking. */
+export async function hasEnded(hangoutId: string) {
   const hangout = await prisma.hangout.findUnique({
     where: { id: hangoutId },
     select: {

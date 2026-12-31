@@ -44,6 +44,10 @@ import type { ApiCaller } from "@/lib/api-token";
 import { prisma } from "@/lib/prisma";
 import { openPastThread } from "@/lib/hangout-discord";
 import { locateAddress } from "@/lib/tomtom";
+import { logHangoutEvent, type HangoutEventKind } from "@/lib/hangout-events";
+import { hangoutEnd } from "@/lib/lifecycle";
+import { recomputeRoutes } from "@/lib/routes";
+import { seasonOf } from "@/lib/bucket-list-backfill";
 
 // What the admin can do in the app, as named operations Claude can call (spec past-hangouts-api, PH-5).
 // A write calls the same server action the UI button calls, so every rule, side effect and timeline
@@ -188,6 +192,38 @@ async function collectorOf(costId: string) {
 }
 
 const hangoutId = id.describe("Hangout id from hangouts.list");
+
+/** Logs a change made directly here, then redraws the routes it may have moved. */
+async function changed(ctx: Ctx, hangoutId: string, kind: HangoutEventKind, summary: string) {
+  await ctx.admin(async () => {
+    await logHangoutEvent({ hangoutId, actorId: ctx.caller.user.id, kind, summary });
+    await recomputeRoutes(hangoutId);
+  });
+}
+
+async function guestOf(guestId: string) {
+  const guest = await prisma.hangoutGuest.findUnique({
+    where: { id: guestId },
+    select: { id: true, name: true, hangoutId: true, drives: { select: { id: true } } },
+  });
+  if (!guest) throw new OpError("Guest not found", 404);
+  return guest;
+}
+
+async function carOn(hangoutId: string, carId: string) {
+  const car = await prisma.hangoutCar.findFirst({
+    where: { id: carId, hangoutId },
+    select: { id: true },
+  });
+  if (!car) throw new OpError("That car isn't on this hangout", 404);
+}
+
+const guestFields = {
+  name: z.string().trim().min(1).max(80),
+  plusOneOf: person.nullable().optional().describe("Member who brought them"),
+  carId: id.nullable().optional().describe("Car they rode in; null takes them out"),
+  note: text(300).describe("How they got there and back, in words"),
+};
 
 export const OPS: Record<string, Op> = {
   // ── Reading ────────────────────────────────────────────────────────────────
@@ -443,6 +479,123 @@ export const OPS: Record<string, Op> = {
       ctx.as(await ctx.person(args.person), async () =>
         done(await setAttendanceAction({ hangoutId: args.hangoutId, status: args.status }))
       )
+  ),
+
+  // ── Date and guests, past or future ─────────────────────────────────────────
+  "hangout.time": op(
+    "Move a locked-in hangout to any date and time, past or future, quietly.",
+    o({ hangoutId, slot }),
+    async (args, ctx) => {
+      const hangout = await prisma.hangout.findUnique({
+        where: { id: args.hangoutId },
+        select: {
+          status: true,
+          bucketItemId: true,
+          bucketItem: { select: { status: true } },
+          stops: { select: { durationMinutes: true, arriveBy: true } },
+        },
+      });
+      if (!hangout) throw new OpError("Hangout not found", 404);
+      if (hangout.status !== "SCHEDULED") throw new OpError("Lock in a time first (hangout.lock)");
+      await prisma.hangout.update({
+        where: { id: args.hangoutId },
+        data: { startSlot: args.slot },
+      });
+      if (hangout.bucketItemId && hangout.bucketItem?.status === "DONE") {
+        await prisma.bucketItem.update({
+          where: { id: hangout.bucketItemId },
+          data: {
+            doneAt: hangoutEnd(args.slot, hangout.stops),
+            ...seasonOf(new Date(`${args.slot.slice(0, 10)}T12:00:00Z`)),
+          },
+        });
+      }
+      await changed(ctx, args.hangoutId, "details.edited", `{actor} moved it to ${args.slot}`);
+      return { startSlot: args.slot };
+    }
+  ),
+  "guest.add": op(
+    "Add someone without an account to any hangout.",
+    o({ hangoutId, ...guestFields }),
+    async (args, ctx) => {
+      if (args.carId) await carOn(args.hangoutId, args.carId);
+      const guest = await prisma.hangoutGuest.create({
+        data: {
+          hangoutId: args.hangoutId,
+          name: args.name,
+          carId: args.carId ?? null,
+          commute: args.note || null,
+          plusOneOfId: args.plusOneOf ? await ctx.person(args.plusOneOf, "plusOneOf") : null,
+        },
+        select: { id: true },
+      });
+      await changed(ctx, args.hangoutId, "details.edited", `{actor} added ${args.name}`);
+      return { guestId: guest.id };
+    }
+  ),
+  "guest.update": op(
+    "Change a guest. An absent field is left alone.",
+    o({ guestId: id, ...guestFields, name: guestFields.name.optional() }),
+    async (args, ctx) => {
+      const guest = await guestOf(args.guestId);
+      if (args.carId) await carOn(guest.hangoutId, args.carId);
+      await prisma.hangoutGuest.update({
+        where: { id: guest.id },
+        data: {
+          name: args.name,
+          carId: args.carId,
+          commute: args.note === undefined ? undefined : args.note || null,
+          plusOneOfId: args.plusOneOf
+            ? await ctx.person(args.plusOneOf, "plusOneOf")
+            : args.plusOneOf,
+        },
+      });
+      await changed(ctx, guest.hangoutId, "details.edited", `{actor} edited ${guest.name}`);
+      return { guestId: guest.id };
+    }
+  ),
+  "guest.remove": op(
+    "Remove a guest, along with the car they drove.",
+    o({ guestId: id }),
+    async ({ guestId }, ctx) => {
+      const guest = await guestOf(guestId);
+      await prisma.hangoutGuest.delete({ where: { id: guest.id } });
+      await changed(ctx, guest.hangoutId, "details.edited", `{actor} removed ${guest.name}`);
+      return { removed: guest.name };
+    }
+  ),
+  "car.offerGuest": op(
+    "Give a guest a car, with where they set off from.",
+    o({
+      guestId: id,
+      seats: z.number().int().min(1).max(12),
+      startAddress: z.string().trim().min(1).max(300),
+    }),
+    async (args, ctx) => {
+      const guest = await guestOf(args.guestId);
+      if (guest.drives) throw new OpError("They already have a car");
+      const place = await locateAddress(args.startAddress);
+      if (!place || "error" in place) {
+        throw new OpError(place?.error ?? "Couldn't find that address");
+      }
+      const [, car] = await prisma.$transaction([
+        // a driver is not also a passenger in someone else's car
+        prisma.hangoutGuest.update({ where: { id: guest.id }, data: { carId: null } }),
+        prisma.hangoutCar.create({
+          data: {
+            hangoutId: guest.hangoutId,
+            driverGuestId: guest.id,
+            seats: args.seats,
+            startAddress: place.address,
+            startLat: place.lat,
+            startLon: place.lon,
+          },
+          select: { id: true },
+        }),
+      ]);
+      await changed(ctx, guest.hangoutId, "rides.car-added", `{actor} added ${guest.name}'s car`);
+      return { carId: car.id };
+    }
   ),
 
   // ── Stops ───────────────────────────────────────────────────────────────────

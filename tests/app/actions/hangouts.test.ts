@@ -88,7 +88,7 @@ async function loadModule() {
       ? { address: null, lat: null, lon: null }
       : address === previous
         ? null
-        : { address, lat: null, lon: null }
+        : { address, lat: 43.6, lon: -79.4 }
   );
   vi.doMock("@/lib/tomtom", () => ({ locateAddress }));
   const recomputeRoutes = vi.fn();
@@ -660,7 +660,7 @@ describe("hangout actions", () => {
 
     await mod.addStopAction(HANGOUT_ID, stopValues);
     expect(mod.prisma.hangoutStop.create).toHaveBeenLastCalledWith({
-      data: expect.objectContaining({ address: "290 bremner", lat: null, lon: null }),
+      data: expect.objectContaining({ address: "290 bremner", lat: 43.6, lon: -79.4 }),
     });
   });
 

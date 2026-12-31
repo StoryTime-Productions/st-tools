@@ -90,6 +90,9 @@ export async function updateHomeAddressAction(
       ? { address: parsed.data, ...position.data }
       : await geocodeAddress(parsed.data);
   if (match === "no-match") return { error: "Couldn't find that address. Check it and try again." };
+  if (parsed.data && !match) {
+    return { error: "Couldn't look up that address right now. Try again." };
+  }
 
   const address = match?.address ?? (parsed.data || null);
   await prisma.user.update({

@@ -102,10 +102,21 @@ describe("geocodeAddress", () => {
 
     fetchMock.mockResolvedValueOnce(reply(403, {}));
     await expect(locateAddress("12 elm")).resolves.toEqual({
-      address: "12 elm",
-      lat: null,
-      lon: null,
+      error: "Couldn't look up that address right now. Try again.",
     });
+  });
+
+  it("takes a town or a bare street as no match", async () => {
+    for (const type of ["Geography", "Street"]) {
+      fetchMock.mockResolvedValueOnce(
+        reply(200, {
+          results: [{ type, address: { freeformAddress: "Elm" }, position: { lat: 1, lon: 2 } }],
+        })
+      );
+      await expect(locateAddress("elm")).resolves.toEqual({
+        error: "Couldn't find that address. Check it and try again.",
+      });
+    }
   });
 
   const A = { lat: 1, lon: 1 };

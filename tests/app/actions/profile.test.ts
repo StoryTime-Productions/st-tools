@@ -323,7 +323,7 @@ describe("profile actions", () => {
     );
   });
 
-  it("saves the geocoded home address, the raw text when TomTom is unavailable, or clears it", async () => {
+  it("saves the geocoded home address or clears it, and refuses one it can't look up", async () => {
     const { updateHomeAddressAction, createClient, update, geocodeAddress, revalidatePath } =
       await loadProfileModule();
     const supabase = buildSupabaseClient();
@@ -349,14 +349,9 @@ describe("profile actions", () => {
 
     geocodeAddress.mockResolvedValueOnce(null);
     await expect(updateHomeAddressAction("12 Elm St")).resolves.toEqual({
-      success: true,
-      address: "12 Elm St",
-      located: false,
+      error: "Couldn't look up that address right now. Try again.",
     });
-    expect(update).toHaveBeenLastCalledWith({
-      where: { id: "u1" },
-      data: { homeAddress: "12 Elm St", homeLat: null, homeLon: null },
-    });
+    expect(update).toHaveBeenCalledTimes(1);
 
     await expect(updateHomeAddressAction("   ")).resolves.toEqual({
       success: true,

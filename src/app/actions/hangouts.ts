@@ -606,7 +606,7 @@ async function findEditableStop(stopId: string) {
   if (!z.string().uuid().safeParse(stopId).success) return null;
   return prisma.hangoutStop.findFirst({
     where: { id: stopId, hangout: { status: EDITABLE } },
-    select: { id: true, hangoutId: true, position: true, address: true, title: true },
+    select: { id: true, hangoutId: true, position: true, address: true, lat: true, title: true },
   });
 }
 
@@ -624,7 +624,11 @@ export async function updateStopAction(
   if (!stop) return { error: STOP_NOT_FOUND };
   if (await hangoutEnded(stop.hangoutId)) return { error: ENDED };
 
-  const place = await locateAddress(parsed.data.address, stop.address);
+  const place = await locateAddress(
+    parsed.data.address,
+    // one saved before it could be placed is looked up again
+    stop.lat === null ? null : stop.address
+  );
   if (place && "error" in place) return { error: place.error! };
 
   const cost = await stopCost(stop.hangoutId, parsed.data);
