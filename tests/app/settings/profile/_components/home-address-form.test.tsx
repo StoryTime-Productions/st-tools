@@ -171,7 +171,7 @@ describe("HomeAddressForm", () => {
     fireEvent.change(input, { target: { value: "zzqq" } });
     await act(() => vi.advanceTimersByTimeAsync(400));
     await nextFrame();
-    expect(screen.getByRole("status")).toHaveTextContent("No matches");
+    expect(screen.getByRole("status")).toHaveTextContent("No suggestions");
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Save address" }));
