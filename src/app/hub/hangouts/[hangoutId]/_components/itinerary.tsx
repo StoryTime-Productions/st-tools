@@ -2,7 +2,16 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  MapPin,
+  Navigation,
+  Pencil,
+  Plus,
+  ShoppingBag,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import type { StopType } from "@prisma/client";
 import {
@@ -12,7 +21,6 @@ import {
   updateStopAction,
   type HangoutActionResult,
 } from "@/app/actions/hangouts";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -64,6 +72,36 @@ function duration(minutes: number) {
   return [hours ? `${hours} h` : "", rest || !hours ? `${rest} min` : ""].filter(Boolean).join(" ");
 }
 
+const directionsUrl = (address: string) =>
+  `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address)}`;
+
+/** The start time large with the day and AM/PM around it, and the end time at the foot. */
+function TimeRail({ start, end }: { start: string; end: string | null }) {
+  // "7:00 PM", "Sat 12:00 AM" and "Day 2, 1:00 AM" split up; an offset like "+1:30" does not
+  const [, day, clock = start, half] = /^(.*?),? ?(\d{1,2}:\d{2}) ([AP]M)$/.exec(start) ?? [];
+  return (
+    <div className="flex flex-col items-center border-r px-1 py-4 text-center">
+      <span className="sr-only">Starts {start}</span>
+      <span aria-hidden="true" className="flex flex-col items-center">
+        {day ? <span className="text-muted-foreground text-xs">{day}</span> : null}
+        <span className="text-lg leading-tight font-semibold tabular-nums sm:text-2xl">
+          {clock}
+        </span>
+        {half ? <span className="text-muted-foreground text-xs">{half}</span> : null}
+      </span>
+      {end ? (
+        <>
+          <span aria-hidden="true" className="bg-border my-2 min-h-4 w-0.5 flex-1" />
+          <span className="text-muted-foreground text-xs tabular-nums">
+            <span className="sr-only">Ends </span>
+            {end}
+          </span>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 function useRun() {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -99,7 +137,7 @@ export function Itinerary({
 }) {
   const [isPending, run] = useRun();
   const [confirm, confirmDialog] = useConfirm();
-  const { times, end } = scheduleStops(startSlot, stops);
+  const { times } = scheduleStops(startSlot, stops);
   const startDay = startSlot?.slice(0, 10) ?? null;
 
   return (
@@ -114,102 +152,142 @@ export function Itinerary({
             const cash = linked
               ? estimateCents(linked.amountCents, linked.participants?.length ?? 0)
               : stop.cashCents;
+            const ends =
+              "at" in time
+                ? timeText({ at: time.at + stop.durationMinutes, lateBy: 0 }, startDay)
+                : null;
             return (
-              <li key={stop.id} className="space-y-1 rounded-2xl border px-4 py-3 text-sm">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="space-y-1">
-                    <p className="font-medium">
-                      <span className="text-muted-foreground tabular-nums">
-                        {timeText(time, startDay)}
-                      </span>{" "}
-                      {stop.title}
-                    </p>
+              <li
+                key={stop.id}
+                className="grid grid-cols-[4.25rem_minmax(0,1fr)] rounded-2xl border text-sm sm:grid-cols-[6rem_minmax(0,1fr)]"
+              >
+                <TimeRail start={timeText(time, startDay)} end={ends} />
+                <div className="min-w-0 space-y-2.5 px-4 py-3.5 wrap-break-word">
+                  <div>
+                    <p className="text-base leading-snug font-semibold">{stop.title}</p>
                     <p className="text-muted-foreground text-xs">
-                      <Badge variant="outline" className="mr-2">
-                        {TYPE_LABEL[stop.type]}
-                      </Badge>
-                      {duration(stop.durationMinutes)}
+                      {TYPE_LABEL[stop.type]} · {duration(stop.durationMinutes)}
                       {stop.arriveBy ? " · arrive-by" : ""}
                     </p>
+                    {"lateBy" in time && time.lateBy > 0 ? (
+                      <p className="text-destructive text-xs">
+                        Running {duration(time.lateBy)} late
+                      </p>
+                    ) : null}
                   </div>
-                  {canEdit ? (
-                    <div className="flex gap-1">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="max-sm:size-11"
-                        aria-label={`Move ${stop.title} up`}
-                        disabled={isPending || index === 0}
-                        onClick={() => run(() => moveStopAction(stop.id, -1))}
-                      >
-                        <ArrowUp />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="max-sm:size-11"
-                        aria-label={`Move ${stop.title} down`}
-                        disabled={isPending || index === stops.length - 1}
-                        onClick={() => run(() => moveStopAction(stop.id, 1))}
-                      >
-                        <ArrowDown />
-                      </Button>
-                      <StopDialog hangoutId={hangoutId} stop={stop} costs={costs} />
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="max-sm:size-11"
-                        aria-label={`Delete ${stop.title}`}
-                        disabled={isPending}
-                        onClick={async () => {
-                          const ok = await confirm("This removes the stop from the itinerary.", {
-                            title: `Delete "${stop.title}"?`,
-                            confirmLabel: "Delete",
-                          });
-                          if (ok) run(() => deleteStopAction(stop.id), "Stop deleted");
-                        }}
-                      >
-                        <Trash2 />
-                      </Button>
+                  {stop.address ? (
+                    <p className="flex gap-2">
+                      <MapPin
+                        className="text-muted-foreground mt-0.5 size-4 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0">
+                        {stop.address}
+                        {stop.lat === null ? (
+                          <span className="text-muted-foreground"> · not located on the map</span>
+                        ) : null}
+                      </span>
+                    </p>
+                  ) : null}
+                  {weather[index] ? <WeatherChip weather={weather[index]} /> : null}
+                  {stop.bring || cash || stop.notes ? (
+                    <div className="space-y-1 border-t pt-2.5">
+                      {stop.bring || cash ? (
+                        <p className="flex gap-2">
+                          <ShoppingBag
+                            className="text-muted-foreground mt-0.5 size-4 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span className="min-w-0">
+                            <span className="text-muted-foreground">Bring:</span>{" "}
+                            {[
+                              stop.bring,
+                              cash
+                                ? `${linked ? "about " : ""}$${(cash / 100).toFixed(2)} cash each`
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                        </p>
+                      ) : null}
+                      {stop.notes ? (
+                        <p className="text-muted-foreground whitespace-pre-line">{stop.notes}</p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {stop.address || canEdit ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {stop.address ? (
+                        <Button
+                          asChild
+                          variant="outline"
+                          className="gap-2 max-sm:h-11 max-sm:w-full"
+                        >
+                          <a
+                            href={directionsUrl(stop.address)}
+                            target="_blank"
+                            rel="noreferrer"
+                            aria-label={`Directions to ${stop.title}`}
+                          >
+                            <Navigation className="size-4" aria-hidden="true" />
+                            Directions
+                          </a>
+                        </Button>
+                      ) : null}
+                      {canEdit ? (
+                        <div className="ml-auto flex justify-end gap-1 max-sm:w-full max-sm:gap-0 max-sm:border-t max-sm:pt-2">
+                          {stops.length > 1 ? (
+                            <>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="max-sm:size-11"
+                                aria-label={`Move ${stop.title} up`}
+                                disabled={isPending || index === 0}
+                                onClick={() => run(() => moveStopAction(stop.id, -1))}
+                              >
+                                <ArrowUp />
+                              </Button>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="max-sm:size-11"
+                                aria-label={`Move ${stop.title} down`}
+                                disabled={isPending || index === stops.length - 1}
+                                onClick={() => run(() => moveStopAction(stop.id, 1))}
+                              >
+                                <ArrowDown />
+                              </Button>
+                            </>
+                          ) : null}
+                          <StopDialog hangoutId={hangoutId} stop={stop} costs={costs} />
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="max-sm:size-11"
+                            aria-label={`Delete ${stop.title}`}
+                            disabled={isPending}
+                            onClick={async () => {
+                              const ok = await confirm(
+                                "This removes the stop from the itinerary.",
+                                { title: `Delete "${stop.title}"?`, confirmLabel: "Delete" }
+                              );
+                              if (ok) run(() => deleteStopAction(stop.id), "Stop deleted");
+                            }}
+                          >
+                            <Trash2 />
+                          </Button>
+                        </div>
+                      ) : null}
                     </div>
                   ) : null}
                 </div>
-                {"lateBy" in time && time.lateBy > 0 ? (
-                  <p className="text-destructive text-xs">Running {duration(time.lateBy)} late</p>
-                ) : null}
-                {weather[index] ? <WeatherChip weather={weather[index]} /> : null}
-                {stop.address ? (
-                  <p>
-                    {stop.address}
-                    {stop.lat === null ? (
-                      <span className="text-muted-foreground"> · not located on the map</span>
-                    ) : null}
-                  </p>
-                ) : null}
-                {stop.bring || cash ? (
-                  <p>
-                    <span className="text-muted-foreground">Bring:</span>{" "}
-                    {[
-                      stop.bring,
-                      cash
-                        ? `${linked ? "about " : ""}$${(cash / 100).toFixed(2)} cash each`
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                ) : null}
-                {stop.notes ? <p className="whitespace-pre-line">{stop.notes}</p> : null}
               </li>
             );
           })}
         </ol>
       )}
-      {end ? (
-        <p className="text-muted-foreground text-sm">
-          Ends {timeText({ at: end, lateBy: 0 }, startDay)}
-        </p>
-      ) : null}
       {confirmDialog}
     </div>
   );
