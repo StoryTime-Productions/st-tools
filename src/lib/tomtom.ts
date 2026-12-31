@@ -5,6 +5,7 @@ export interface GeocodedAddress {
 }
 
 interface SearchResult {
+  type?: string;
   poi?: { name: string };
   address: { freeformAddress: string };
   position: { lat: number; lon: number };
@@ -45,20 +46,24 @@ export async function suggestAddresses(query: string): Promise<GeocodedAddress[]
 export async function geocodeAddress(query: string): Promise<GeocodedAddress | "no-match" | null> {
   const results = await search(query, "limit=1&countrySet=CA");
   if (!results) return null;
-  return results[0] ? toAddress(results[0]) : "no-match";
+  // a whole town or a street with no number is not somewhere to go
+  return results[0] && !["Geography", "Street"].includes(results[0].type ?? "")
+    ? toAddress(results[0])
+    : "no-match";
 }
 
 /**
  * Resolve a typed address for saving: null when it is unchanged from `previous`,
- * cleared fields for an empty one, an error for no match, the raw text without
- * coordinates when TomTom is unavailable.
+ * cleared fields for an empty one, and an error for anything that can't be put on the map, so
+ * an address is never saved without its coordinates.
  */
 export async function locateAddress(address: string | null, previous?: string | null) {
   if (!address) return { address: null, lat: null, lon: null };
   if (address === previous) return null;
   const match = await geocodeAddress(address);
   if (match === "no-match") return { error: "Couldn't find that address. Check it and try again." };
-  return { address: match?.address ?? address, lat: match?.lat ?? null, lon: match?.lon ?? null };
+  if (!match) return { error: "Couldn't look up that address right now. Try again." };
+  return { address: match.address, lat: match.lat, lon: match.lon };
 }
 
 export interface Point {

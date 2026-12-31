@@ -328,6 +328,20 @@ async function locate(input: PastHangoutInput): Promise<Located> {
   };
 }
 
+/** One problem per stop or car address the map can't place: none of them may be saved. */
+function unplaced(input: PastHangoutInput, located: Located): Problem[] {
+  const check = (address: string | undefined, at: Point, path: string) =>
+    address && at.lat === null ? [{ path, message: `Couldn't find "${address}" on the map` }] : [];
+  return [
+    ...input.stops.flatMap((stop, i) =>
+      check(stop.address, located.stops[i], `stops[${i}].address`)
+    ),
+    ...input.cars.flatMap((car, i) =>
+      check(car.startAddress, located.cars[i], `cars[${i}].startAddress`)
+    ),
+  ];
+}
+
 /** Draws the drives and opens the Discord thread. Best effort: the hangout is already saved. */
 async function finish(hangoutId: string) {
   try {
@@ -667,6 +681,8 @@ export async function createPastHangout(
 
   const item = itemFields(input, loaded.withWho);
   const located = await locate(input);
+  const lost = unplaced(input, located);
+  if (lost.length) return invalid(lost);
   const id = await prisma.$transaction(async (tx) => {
     const created = await tx.bucketItem.create({
       data: { ...item, status: "DONE", suggestedById: caller.userId },
@@ -734,6 +750,8 @@ export async function replacePastHangout(
 
   const item = itemFields(input, loaded.withWho);
   const located = await locate(input);
+  const lost = unplaced(input, located);
+  if (lost.length) return invalid(lost);
   await prisma.$transaction(async (tx) => {
     await tx.hangoutStop.deleteMany({ where: { hangoutId: id } });
     await tx.hangoutAttendee.deleteMany({ where: { hangoutId: id } });
