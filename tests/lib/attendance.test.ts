@@ -6,21 +6,23 @@ const KEY = { hangoutId: HANGOUT_ID, userId: "u1" };
 async function load() {
   const prisma = {
     hangout: { findUnique: vi.fn().mockResolvedValue({ status: "SCHEDULED" }) },
-    hangoutAttendee: { upsert: vi.fn() },
-    hangoutPassenger: { deleteMany: vi.fn() },
-    hangoutTransit: { deleteMany: vi.fn() },
-    hangoutCar: { deleteMany: vi.fn() },
+    hangoutAttendee: { upsert: vi.fn(), findFirst: vi.fn() },
+    hangoutPassenger: { deleteMany: vi.fn(), findFirst: vi.fn() },
+    hangoutRider: { findFirst: vi.fn() },
+    hangoutTransit: { deleteMany: vi.fn(), findFirst: vi.fn() },
+    hangoutCar: { deleteMany: vi.fn(), findFirst: vi.fn() },
     $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
   };
   const hangoutEnded = vi.fn().mockResolvedValue(false);
+  const hasEnded = vi.fn().mockResolvedValue(false);
   const recomputeRoutes = vi.fn();
   const resplitCosts = vi.fn();
   vi.doMock("@/lib/prisma", () => ({ prisma }));
-  vi.doMock("@/lib/hangouts", () => ({ hangoutEnded }));
+  vi.doMock("@/lib/hangouts", () => ({ hangoutEnded, hasEnded }));
   vi.doMock("@/lib/routes", () => ({ recomputeRoutes }));
   vi.doMock("@/lib/cost-shares", () => ({ resplitCosts }));
   const mod = await import("@/lib/attendance");
-  return { ...mod, prisma, hangoutEnded, recomputeRoutes, resplitCosts };
+  return { ...mod, prisma, hangoutEnded, hasEnded, recomputeRoutes, resplitCosts };
 }
 
 describe("applyAttendance", () => {
@@ -54,6 +56,17 @@ describe("applyAttendance", () => {
       where: { hangoutId: HANGOUT_ID, driverId: "u1" },
     });
     expect(mod.recomputeRoutes).toHaveBeenCalledWith(HANGOUT_ID);
+  });
+
+  it("marks Going on a finished event only for someone whose travel is recorded", async () => {
+    const mod = await load();
+    mod.hasEnded.mockResolvedValue(true);
+
+    await expect(mod.applyAttendance(HANGOUT_ID, "u1", "GOING")).resolves.toBe(mod.NO_TRAVEL);
+    expect(mod.prisma.hangoutAttendee.upsert).not.toHaveBeenCalled();
+
+    mod.prisma.hangoutTransit.findFirst.mockResolvedValueOnce({ id: "t1" });
+    await expect(mod.applyAttendance(HANGOUT_ID, "u1", "GOING")).resolves.toBeNull();
   });
 
   it("refuses unscheduled and ended hangouts without writing", async () => {
