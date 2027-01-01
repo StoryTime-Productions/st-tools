@@ -80,7 +80,15 @@ async function load() {
   vi.doMock("@/lib/prisma", () => ({ prisma }));
   vi.doMock("@/lib/tomtom", () => ({ locateAddress }));
   // nobody here is a guest; guest rides have their own tests
-  vi.doMock("@/lib/guest-rides", () => ({ findGuest: vi.fn().mockResolvedValue(null) }));
+  const guestRides = {
+    findGuest: vi.fn().mockResolvedValue(null),
+    offerGuestCar: vi.fn().mockResolvedValue({ success: true }),
+    assignGuest: vi.fn().mockResolvedValue({ success: true }),
+    unassignGuest: vi.fn().mockResolvedValue({ success: true }),
+    setGuestTransit: vi.fn().mockResolvedValue({ success: true }),
+    clearGuestTransit: vi.fn().mockResolvedValue({ success: true }),
+  };
+  vi.doMock("@/lib/guest-rides", () => guestRides);
   const mod = await import("@/lib/admin-ops");
   const ctx = mod.makeCtx({
     tokenId: "t1",
@@ -89,7 +97,7 @@ async function load() {
     user: admin as never,
   });
   const run = (name: string, args: unknown) => mod.runOp(name, args, ctx);
-  return { ...mod, actions, ranAs, prisma, locateAddress, run };
+  return { ...mod, actions, ranAs, prisma, locateAddress, guestRides, run };
 }
 
 describe("admin operations", () => {
@@ -442,6 +450,47 @@ describe("admin operations", () => {
       hangoutId: HID,
       title: "Bowling 2",
       description: "x",
+    });
+  });
+
+  it("writes a guest's rides when the person named is a guest", async () => {
+    const mod = await load();
+    mod.guestRides.findGuest.mockResolvedValue({ id: "g1", name: "Plus One", drives: null });
+    mod.prisma.hangoutCar.findUnique.mockResolvedValue({ hangoutId: HID });
+    const who = { person: "Plus One" };
+    const there = { direction: "PICKUP" };
+
+    await mod.run("car.offer", { hangoutId: HID, ...who, seats: 2, homeAddress: "1 Main St" });
+    await mod.run("ride.assign", {
+      carId: CID,
+      ...who,
+      ...there,
+      point: { kind: "COMMON", address: "1 Main St" },
+    });
+    await mod.run("ride.unassign", { carId: CID, ...who, ...there });
+    await mod.run("transit.set", { hangoutId: HID, ...who, ...there, start: "1 Main St" });
+    await mod.run("transit.clear", { hangoutId: HID, ...who, ...there });
+
+    for (const fn of Object.values(mod.guestRides)) expect(fn).toHaveBeenCalled();
+  });
+
+  it("reports how long each trip takes, not its path", async () => {
+    const mod = await load();
+    mod.prisma.hangout.findUnique.mockResolvedValue({
+      id: HID,
+      transit: [
+        { direction: "PICKUP", route: { minutes: 20, legs: [] } },
+        { direction: "DROPOFF", route: { error: "No service" } },
+        { direction: "PICKUP", route: null },
+      ],
+    });
+
+    await expect(mod.run("hangout.get", { hangoutId: HID })).resolves.toMatchObject({
+      transit: [
+        { minutes: 20, routeError: null },
+        { minutes: null, routeError: "No service" },
+        { minutes: null, routeError: null },
+      ],
     });
   });
 });

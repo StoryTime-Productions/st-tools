@@ -63,6 +63,12 @@ describe("correctRideAction", () => {
       start: "3 Oak St",
     });
     expect(mocks.runAs.mock.calls.map(([user]) => user)).toEqual([admin, admin, admin]);
+
+    const there = { userId: "g1", direction: "PICKUP" as const };
+    await correctRideAction("h1", { do: "unassign", carId: "c1", ...there });
+    await correctRideAction("h1", { do: "clearTransit", ...there });
+    expect(mocks.unassignGuest).toHaveBeenCalledWith("a1", "c1", "g1", "PICKUP");
+    expect(mocks.clearGuestTransit).toHaveBeenCalledWith("a1", "h1", "g1", "PICKUP");
   });
 
   it("is for admins only", async () => {

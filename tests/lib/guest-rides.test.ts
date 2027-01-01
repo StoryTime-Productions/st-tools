@@ -127,4 +127,58 @@ describe("guest rides", () => {
     expect(prisma.hangoutPassenger.deleteMany).toHaveBeenCalled();
     expect(prisma.hangoutTransit.deleteMany).toHaveBeenCalled();
   });
+
+  it("refuses a second car, bad seats, and a driver riding or taking transit", async () => {
+    await expect(offerGuestCar("a1", "h1", "g1", 0, "1 Main St")).resolves.toEqual({
+      error: "Seats: 1 to 12",
+    });
+    mocks.locateAddress.mockResolvedValueOnce({ error: "Not a real place" });
+    await expect(offerGuestCar("a1", "h1", "g1", 2, "x")).resolves.toEqual({
+      error: "Not a real place",
+    });
+    prisma.hangoutGuest.findFirst.mockResolvedValue({ ...guest, drives: { id: "c9" } });
+    const point = { kind: "COMMON" as const, address: "1 Main St" };
+    await expect(offerGuestCar("a1", "h1", "g1", 2, "1 Main St")).resolves.toHaveProperty("error");
+    await expect(assignGuest("a1", "c1", "g1", "PICKUP", point)).resolves.toHaveProperty("error");
+    await expect(setGuestTransit("a1", "h1", "g1", "PICKUP", {})).resolves.toHaveProperty("error");
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("meets at a member rider's home, if they are on that list", async () => {
+    const via = { kind: "RIDER_HOME" as const, viaUserId: "u1" };
+    await expect(assignGuest("a1", "c1", "g1", "PICKUP", via)).resolves.toEqual({
+      error: "Pick someone else on this list",
+    });
+    prisma.hangoutCar.findUnique.mockResolvedValue({
+      hangoutId: "h1",
+      seats: 2,
+      passengers: [{ direction: "PICKUP", userId: "u1", guestId: null }],
+    });
+    await expect(assignGuest("a1", "c1", "g1", "PICKUP", via)).resolves.toEqual({
+      success: true,
+    });
+  });
+
+  it("needs a meeting point that resolves, a car that exists, and a start", async () => {
+    mocks.geocodeAddress.mockResolvedValueOnce(null);
+    await expect(assignGuest("a1", "c1", "g1", "PICKUP", { kind: "COMMON" })).resolves.toEqual({
+      error: "Couldn't find that address",
+    });
+    prisma.hangoutCar.findUnique.mockResolvedValue(null);
+    await expect(
+      assignGuest("a1", "c1", "g1", "PICKUP", { kind: "COMMON" })
+    ).resolves.toHaveProperty("error");
+    await expect(unassignGuest("a1", "c1", "g1", "PICKUP")).resolves.toEqual({
+      error: "That car is gone",
+    });
+    await expect(setGuestTransit("a1", "h1", "g1", "PICKUP", {})).resolves.toEqual({
+      error: "Add an address",
+    });
+    prisma.hangoutStop.findFirst.mockResolvedValue(null);
+    await expect(
+      setGuestTransit("a1", "h1", "g1", "DROPOFF", { startStopId: "s1" })
+    ).resolves.toEqual({ error: "Pick a stop that has an address" });
+    prisma.hangoutGuest.findFirst.mockResolvedValue(null);
+    await expect(setGuestTransit("a1", "h1", "g9", "PICKUP", {})).resolves.toHaveProperty("error");
+  });
 });

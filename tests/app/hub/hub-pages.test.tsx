@@ -44,6 +44,8 @@ const HANGOUT = {
   costs: [] as { id: string }[],
 };
 
+const pastRides = vi.fn();
+
 async function loadHub() {
   const redirect = vi.fn(() => {
     throw new Error("REDIRECT");
@@ -105,7 +107,10 @@ async function loadHub() {
     prisma: { tag: { findMany: tagFindMany }, user: { findMany: vi.fn().mockResolvedValue([]) } },
   }));
   vi.doMock("@/app/hub/hangouts/[hangoutId]/_components/past-rides", () => ({
-    PastRides: () => <p>past rides</p>,
+    PastRides: (props: Record<string, unknown>) => {
+      pastRides(props);
+      return <p>past rides</p>;
+    },
   }));
   vi.doMock("@/components/layout/workspace-shell", () => ({ WorkspaceShell: workspaceShell }));
   vi.doMock("@/app/hub/_components/new-project-dialog", () => ({
@@ -791,5 +796,59 @@ describe("hub pages", () => {
     expect(screen.getByText("Done")).toBeInTheDocument();
     expect(screen.queryByText(/unpaid/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancel hangout" })).not.toBeInTheDocument();
+  });
+
+  it("offers guests in the travel section of a finished hangout", async () => {
+    const { HangoutPage, getCurrentUser, hangouts } = await loadHub();
+    getCurrentUser.mockResolvedValue(admin);
+    const guest = (id: string, name: string, carId: string | null) => ({
+      id,
+      name,
+      carId,
+      commute: null,
+      plusOneOfId: null,
+    });
+    const seat = (userId: string) => ({ userId, name: userId });
+    hangouts.getHangoutDetail.mockResolvedValueOnce({
+      ...HANGOUT,
+      status: "SCHEDULED",
+      phase: "DONE",
+      startSlot: "2026-10-02T19:00",
+      stops: [],
+      guests: [
+        guest("g1", "Driver", null),
+        guest("g2", "Seated", "c1"),
+        guest("g3", "Bus", null),
+        guest("g4", "Dropped", null),
+        guest("g5", "Nothing", null),
+      ],
+      transit: [{ userId: "g3", direction: "PICKUP" }],
+      cars: [
+        {
+          id: "c1",
+          driver: seat("g1"),
+          riders: [],
+          pickups: [],
+          dropoffs: [seat("g4")],
+        },
+      ],
+    });
+
+    render(await HangoutPage({ params: Promise.resolve({ hangoutId: "h1" }) }));
+
+    const props = pastRides.mock.lastCall![0] as {
+      attendees: { userId: string; needsRide: { pickup: boolean; dropoff: boolean } }[];
+      people: { userId: string; homeAddress: string | null }[];
+    };
+    expect(props.attendees.map((a) => [a.userId, a.needsRide.pickup, a.needsRide.dropoff])).toEqual(
+      [
+        ["g1", false, false],
+        ["g2", false, false],
+        ["g3", false, true],
+        ["g4", true, false],
+        ["g5", true, true],
+      ]
+    );
+    expect(props.people.map((p) => p.userId)).toEqual(["g1", "g2", "g3", "g4", "g5"]);
   });
 });
