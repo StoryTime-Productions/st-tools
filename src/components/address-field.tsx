@@ -12,6 +12,8 @@ export function AddressField({
   value,
   onChange,
   inputRef: givenRef,
+  showLabel = false,
+  mustResolve = false,
   ...inputProps
 }: {
   label: string;
@@ -19,6 +21,10 @@ export function AddressField({
   /** `picked` is the chosen suggestion, or null for typed text. */
   onChange: (value: string, picked: GeocodedAddress | null) => void;
   inputRef?: RefObject<HTMLInputElement | null>;
+  /** Draws the label; callers with their own leave it off. */
+  showLabel?: boolean;
+  /** The form refuses anything that can't be put on the map, so say so. */
+  mustResolve?: boolean;
 } & Pick<ComponentProps<"input">, "name" | "aria-invalid" | "aria-describedby">) {
   // what to look up: only what the person typed, not a picked or saved address
   const [query, setQuery] = useState("");
@@ -77,7 +83,12 @@ export function AddressField({
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-1">
+      {showLabel ? (
+        <span aria-hidden="true" className="block text-xs leading-none font-medium">
+          {label}
+        </span>
+      ) : null}
       <Command
         label={label}
         shouldFilter={false}
@@ -100,7 +111,11 @@ export function AddressField({
             onKeyDown={(event) => {
               // Home and End belong to the text cursor, not the list
               if (event.key === "Home" || event.key === "End") event.stopPropagation();
-              if (event.key === "Escape") close();
+              if (event.key === "Escape" && open) {
+                // closes the list only, not the form around it
+                event.preventDefault();
+                close();
+              }
               // cmdk swallows Enter; with no list open it should save, as a form field does
               if (event.key === "Enter" && !open) event.currentTarget.form?.requestSubmit();
             }}
@@ -130,7 +145,9 @@ export function AddressField({
       </Command>
       <p role="status" className={noMatch ? "text-muted-foreground text-xs" : "sr-only"}>
         {noMatch
-          ? "No matches. You can still save what you typed."
+          ? mustResolve
+            ? "No matches. Add a street number or a place name."
+            : "No matches. You can still save what you typed."
           : open
             ? `${suggestions.length} address suggestions`
             : ""}

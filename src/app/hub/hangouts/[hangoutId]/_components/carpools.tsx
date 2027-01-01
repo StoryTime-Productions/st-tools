@@ -3,26 +3,11 @@
 import { useState } from "react";
 import { Minus, Pencil, Plus, Trash2, TriangleAlert, X } from "lucide-react";
 import type { RideDirection } from "@prisma/client";
-import {
-  offerCarAction,
-  recomputeRoutesAction,
-  assignPassengerAction,
-  removeCarAction,
-  unassignPassengerAction,
-  updateCarAction,
-  type PassengerPoint,
-} from "@/app/actions/carpools";
+import type { PassengerPoint } from "@/app/actions/carpools";
+import { useRideActions } from "@/app/hub/hangouts/[hangoutId]/_components/ride-actions";
 import { Badge } from "@/components/ui/badge";
+import { AddressField } from "@/components/address-field";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type {
@@ -118,13 +103,14 @@ function TimelineRow({
 
 export function RecomputeRoutes({ hangoutId }: { hangoutId: string }) {
   const [isPending, run] = useRun();
+  const actions = useRideActions();
   return (
     <Button
       variant="outline"
       size="sm"
       className="max-sm:h-11"
       disabled={isPending}
-      onClick={() => run(() => recomputeRoutesAction(hangoutId), "Routes recomputed")}
+      onClick={() => run(() => actions.recompute(hangoutId), "Routes recomputed")}
     >
       Recompute routes
     </Button>
@@ -147,6 +133,9 @@ export function Carpools({
   weather = { warnings: [], checked: false },
   stops = [],
   readOnly = false,
+  whose,
+  aboard = {},
+  picker,
 }: {
   hangoutId: string;
   cars: HangoutCarItem[];
@@ -159,11 +148,26 @@ export function Carpools({
   stops?: TransitStop[];
   /** The hangout is over: show who rode with whom, but no forms to join or offer a car. */
   readOnly?: boolean;
+  /** Set when an admin is filling this in for someone: `viewer` is then that person. */
+  whose?: string;
+  /** Per car id, people recorded as riding with no pick-up point (both ways). */
+  aboard?: Record<string, string[]>;
+  /** Chooses whom the forms below are for. */
+  picker?: React.ReactNode;
 }) {
   const [isPending, run] = useRun();
+  const actions = useRideActions();
   const [confirm, confirmDialog] = useConfirm();
   const [seats, setSeats] = useState("4");
+  const [editingCar, setEditingCar] = useState<string | null>(null);
   const [address, setAddress] = useState("");
+  // the offer form starts over for each person
+  const [formOwner, setFormOwner] = useState(viewer.id);
+  if (formOwner !== viewer.id) {
+    setFormOwner(viewer.id);
+    setSeats("4");
+    setAddress("");
+  }
   const needsAddress = viewer.homeAddress !== undefined && !viewer.homeAddress;
   const driving = cars.some((car) => car.driver.userId === viewer.id);
   // On a car for either trip, or on transit for either trip.
@@ -173,7 +177,8 @@ export function Carpools({
     ) || transit.some((row) => row.userId === viewer.id);
   // Only drivers and admins see who still needs a ride (R6).
   const waiting = (key: "pickup" | "dropoff") =>
-    attendees.filter((attendee) => attendee.needsRide[key]);
+    // on a finished event a travel note already says how they got there
+    attendees.filter((attendee) => attendee.needsRide[key] && !(whose && attendee.commute));
   const showNeeds = (driving || viewer.isAdmin) && cars.length > 0;
 
   return (
@@ -222,7 +227,8 @@ export function Carpools({
       <ul className="space-y-3">
         {cars.map((car) => {
           const canManage = car.driver.userId === viewer.id || viewer.isAdmin;
-          const seatsUsed = Math.max(car.pickups.length, car.dropoffs.length);
+          const along = aboard[car.id] ?? [];
+          const seatsUsed = Math.max(car.pickups.length, car.dropoffs.length) + along.length;
           const schedule =
             car.schedule && !("error" in car.schedule) && !car.schedule.manual
               ? car.schedule
@@ -261,8 +267,7 @@ export function Carpools({
                                     disabled={isPending}
                                     onClick={() =>
                                       run(
-                                        () =>
-                                          unassignPassengerAction(car.id, rider.userId, direction),
+                                        () => actions.unassign(car.id, rider.userId, direction),
                                         "Removed"
                                       )
                                     }
@@ -304,6 +309,26 @@ export function Carpools({
               </>
             );
           };
+          const badges = (
+            <>
+              <Badge variant="outline">
+                {seatsUsed}/{car.seats} seats
+              </Badge>
+              {there ? (
+                <Badge variant="outline">
+                  Leaves {clock(there.start)}
+                  {delayNote(there)}
+                </Badge>
+              ) : null}
+              {there ? <Badge variant="outline">Arrives {clock(there.end)}</Badge> : null}
+              {back ? (
+                <Badge variant="outline">
+                  Back {clock(back.start)} – {clock(back.end)}
+                  {delayNote(back)}
+                </Badge>
+              ) : null}
+            </>
+          );
           return (
             <li
               key={car.id}
@@ -311,30 +336,23 @@ export function Carpools({
               className="space-y-3 rounded-2xl border px-4 py-3"
             >
               <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 space-y-2">
+                <div className="min-w-0 flex-1 space-y-2">
                   <p className="font-medium">{car.driver.name}&apos;s car</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    <Badge variant="outline">
-                      {seatsUsed}/{car.seats} seats
-                    </Badge>
-                    {there ? (
-                      <Badge variant="outline">
-                        Leaves {clock(there.start)}
-                        {delayNote(there)}
-                      </Badge>
-                    ) : null}
-                    {there ? <Badge variant="outline">Arrives {clock(there.end)}</Badge> : null}
-                    {back ? (
-                      <Badge variant="outline">
-                        Back {clock(back.start)} – {clock(back.end)}
-                        {delayNote(back)}
-                      </Badge>
-                    ) : null}
-                  </div>
+                  <div className="flex flex-wrap gap-1.5 max-sm:hidden">{badges}</div>
                 </div>
                 {canManage ? (
                   <div className="flex gap-1">
-                    <CarDialog car={car} />
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="max-sm:size-11"
+                      id={`edit-car-${car.id}`}
+                      aria-label={`Edit ${car.driver.name}'s car`}
+                      aria-expanded={editingCar === car.id}
+                      onClick={() => setEditingCar(editingCar === car.id ? null : car.id)}
+                    >
+                      <Pencil />
+                    </Button>
                     <Button
                       size="icon"
                       variant="ghost"
@@ -346,7 +364,7 @@ export function Carpools({
                           title: `Remove ${car.driver.name}'s car?`,
                           confirmLabel: "Remove",
                         });
-                        if (ok) run(() => removeCarAction(car.id), "Car removed");
+                        if (ok) run(() => actions.removeCar(car.id), "Car removed");
                       }}
                     >
                       <Trash2 />
@@ -354,6 +372,22 @@ export function Carpools({
                   </div>
                 ) : null}
               </div>
+              <div className="flex flex-wrap gap-1.5 sm:hidden">{badges}</div>
+              {editingCar === car.id ? (
+                <CarForm
+                  car={car}
+                  onClose={() => {
+                    setEditingCar(null);
+                    document.getElementById(`edit-car-${car.id}`)?.focus();
+                  }}
+                />
+              ) : null}
+              {along.length > 0 ? (
+                <p>
+                  <span className="text-muted-foreground">Also aboard, both ways: </span>
+                  {along.join(", ")}
+                </p>
+              ) : null}
               <ol className="before:bg-border relative m-0 -mb-3 list-none p-0 before:absolute before:top-4 before:bottom-4 before:left-[6px] before:w-px">
                 <TimelineRow>
                   <p>
@@ -391,16 +425,29 @@ export function Carpools({
           );
         })}
       </ul>
-      {!readOnly && viewer.going && !driving && cars.length > 0 && !hasRide ? (
+      {!whose && !readOnly && viewer.going && !driving && cars.length > 0 && !hasRide ? (
         <p className="bg-muted/40 rounded-2xl border px-4 py-3">
           You don&apos;t have a ride yet. Ask a driver to add you, or choose public transit below.
         </p>
       ) : null}
       <TransitChoice
+        picker={
+          picker ? (
+            <div className="space-y-2">
+              {picker}
+              {driving ? (
+                <p className="text-muted-foreground">
+                  {whose} drove, so there&apos;s nothing to add.
+                </p>
+              ) : null}
+            </div>
+          ) : null
+        }
         hangoutId={hangoutId}
         transit={transit}
         viewer={{ ...viewer, going: viewer.going && !readOnly, driving }}
         stops={stops}
+        whose={whose}
         carsFor={{
           PICKUP:
             cars.find((car) => car.pickups.some((p) => p.userId === viewer.id))?.driver.name ??
@@ -415,8 +462,12 @@ export function Carpools({
       ) : !driving ? (
         <div className="space-y-4 rounded-2xl border px-4 py-3">
           <div>
-            <p className="font-medium">Offer your car</p>
-            <p className="text-muted-foreground text-xs">Riders you can take, not counting you.</p>
+            <p className="font-medium">{whose ? `Add ${whose}'s car` : "Offer your car"}</p>
+            <p className="text-muted-foreground text-xs">
+              {whose
+                ? "Riders they took, not counting them."
+                : "Riders you can take, not counting you."}
+            </p>
           </div>
           <div className="space-y-2">
             <Label htmlFor="offer-seats">Seats for riders</Label>
@@ -457,15 +508,12 @@ export function Carpools({
           </div>
           {needsAddress ? (
             <div className="space-y-2">
-              <Label htmlFor="offer-address">Your start address</Label>
-              <Input
-                id="offer-address"
-                autoComplete="street-address"
-                maxLength={300}
-                className="max-sm:h-11"
-                placeholder="Saved to your profile"
+              <AddressField
+                showLabel
+                mustResolve
+                label={whose ? "Their start address" : "Your start address"}
                 value={address}
-                onChange={(event) => setAddress(event.target.value)}
+                onChange={(next) => setAddress(next)}
               />
             </div>
           ) : null}
@@ -474,12 +522,13 @@ export function Carpools({
             disabled={isPending || (needsAddress && address.trim().length === 0)}
             onClick={() =>
               run(
-                () => offerCarAction(hangoutId, Number(seats), needsAddress ? address : undefined),
+                () =>
+                  actions.offerCar(hangoutId, Number(seats), needsAddress ? address : undefined),
                 "Car added"
               )
             }
           >
-            Offer my car
+            {whose ? "Add car" : "Offer my car"}
           </Button>
         </div>
       ) : null}
@@ -510,6 +559,7 @@ function AddPassenger({
   seatsFull: boolean;
 }) {
   const [isPending, run] = useRun();
+  const actions = useRideActions();
   const [pickedPerson, setPickedPerson] = useState("");
   const [kind, setKind] = useState<PointKind>("HOME");
   const [pickedVia, setPickedVia] = useState("");
@@ -566,7 +616,7 @@ function AddPassenger({
         event.preventDefault();
         if (!point) return;
         run(
-          () => assignPassengerAction(carId, person, direction, point),
+          () => actions.assign(carId, person, direction, point),
           `Added to ${lower}`,
           () => {
             setPickedPerson("");
@@ -629,14 +679,12 @@ function AddPassenger({
       ) : null}
       {kind === "COMMON" ? (
         <div className="flex min-w-44 flex-1 flex-col gap-1">
-          <Label htmlFor={`${id}-address`} className="text-xs">
-            Meeting address
-          </Label>
-          <Input
-            id={`${id}-address`}
-            maxLength={300}
+          <AddressField
+            showLabel
+            mustResolve
+            label="Meeting address"
             value={address}
-            onChange={(event) => setAddress(event.target.value)}
+            onChange={(next) => setAddress(next)}
           />
         </div>
       ) : null}
@@ -658,83 +706,66 @@ function AddPassenger({
   );
 }
 
-function CarDialog({ car }: { car: HangoutCarItem }) {
-  const initial = () => ({
+function CarForm({ car, onClose }: { car: HangoutCarItem; onClose: () => void }) {
+  const [form, setForm] = useState({
     seats: String(car.seats),
     startAddress: car.startAddress ?? "",
   });
-  const [open, setOpen] = useState(false);
-  const [form, setForm] = useState(initial);
   const [isPending, run] = useRun();
-  const set =
-    (key: keyof ReturnType<typeof initial>) => (event: React.ChangeEvent<HTMLInputElement>) =>
-      setForm({ ...form, [key]: event.target.value });
-
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    run(
-      () =>
-        updateCarAction(car.id, {
-          seats: Number(form.seats),
-          startAddress: form.startAddress,
-        }),
-      "Car updated",
-      () => setOpen(false)
-    );
-  }
+  const actions = useRideActions();
+  const set = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement>) =>
+    setForm({ ...form, [key]: event.target.value });
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (next) setForm(initial());
-        setOpen(next);
+    <form
+      aria-label={`Edit ${car.driver.name}'s car`}
+      className="space-y-3 rounded-xl border px-3 py-3"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !event.defaultPrevented) onClose();
+      }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        run(
+          () =>
+            actions.updateCar(car.id, {
+              seats: Number(form.seats),
+              startAddress: form.startAddress,
+            }),
+          "Car updated",
+          onClose
+        );
       }}
     >
-      <DialogTrigger asChild>
-        <Button
-          size="icon"
-          variant="ghost"
-          className="max-sm:size-11"
-          aria-label={`Edit ${car.driver.name}'s car`}
-        >
-          <Pencil />
+      <div className="space-y-2">
+        <Label htmlFor={`car-${car.id}-seats`}>Seats for riders</Label>
+        <Input
+          autoFocus
+          id={`car-${car.id}-seats`}
+          type="number"
+          min={1}
+          max={12}
+          value={form.seats}
+          onChange={set("seats")}
+        />
+      </div>
+      <div className="space-y-2">
+        <AddressField
+          showLabel
+          mustResolve
+          label="Start address (optional)"
+          value={form.startAddress}
+          onChange={(next) => setForm((now) => ({ ...now, startAddress: next }))}
+        />
+        <p className="text-muted-foreground text-xs">Empty means the driver&apos;s home.</p>
+      </div>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" className="max-sm:h-11" onClick={onClose}>
+          Cancel
         </Button>
-      </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Edit car</DialogTitle>
-          <DialogDescription>
-            An empty start address means the driver&apos;s home.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor={`car-${car.id}-seats`}>Seats for riders</Label>
-            <Input
-              id={`car-${car.id}-seats`}
-              type="number"
-              min={1}
-              max={12}
-              value={form.seats}
-              onChange={set("seats")}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor={`car-${car.id}-start`}>Start address (optional)</Label>
-            <Input
-              id={`car-${car.id}-start`}
-              value={form.startAddress}
-              onChange={set("startAddress")}
-            />
-          </div>
-          <DialogFooter showCloseButton>
-            <Button type="submit" disabled={isPending}>
-              {isPending ? "Saving..." : "Save car"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        <Button type="submit" className="max-sm:h-11" disabled={isPending}>
+          {isPending ? "Saving..." : "Save car"}
+        </Button>
+      </div>
+    </form>
   );
 }

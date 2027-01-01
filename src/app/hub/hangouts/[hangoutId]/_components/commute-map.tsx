@@ -69,11 +69,14 @@ export function CommuteMap({
   data: latest,
   hasKey,
   riders,
+  title = "Commute",
 }: {
   data: MapData;
   hasKey: boolean;
   /** Who travelled which way, shown under the map for the direction picked; replaces the legend. */
   riders?: { there: React.ReactNode; home: React.ReactNode };
+  /** The card's heading; the direction switch sits on its line, at the right. */
+  title?: string;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const dark = useTheme().resolvedTheme === "dark";
@@ -342,26 +345,44 @@ export function CommuteMap({
   }, [data, hasKey, dark, active, shown, recorded]);
 
   const noKey = <p className="text-muted-foreground text-sm">The map isn&apos;t set up yet.</p>;
+  const heading = <h2 className="text-base leading-none font-semibold">{title}</h2>;
   if (!hasKey && !riders) {
-    return <p className="text-muted-foreground text-sm">The map isn&apos;t set up yet.</p>;
+    return (
+      <div className="space-y-3">
+        {heading}
+        {noKey}
+      </div>
+    );
   }
 
   return (
     <div className="space-y-3">
-      <div role="group" aria-label="Map phase" className="flex flex-wrap gap-2">
-        {PHASES.filter(({ id }) => id !== "between" || data.between).map(({ id, label }) => (
-          <Button
-            key={id}
-            type="button"
-            size="sm"
-            className="max-sm:h-11"
-            variant={active === id ? "default" : "outline"}
-            aria-pressed={active === id}
-            onClick={() => setPhase(id)}
-          >
-            {label}
-          </Button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {heading}
+        <div
+          role="group"
+          aria-label="Map phase"
+          className="ml-auto flex flex-wrap justify-end gap-2"
+        >
+          {PHASES.filter(({ id }) => id !== "between" || data.between).map(({ id, label }) => (
+            <Button
+              key={id}
+              type="button"
+              size="sm"
+              className="max-sm:h-11"
+              variant={active === id ? "default" : "outline"}
+              aria-pressed={active === id}
+              aria-label={label}
+              onClick={() => setPhase(id)}
+            >
+              {/* short words below sm keep the toggle on the heading's line */}
+              <span className="sm:hidden">
+                {label.replace("Getting ", "").replace(/^./, (first) => first.toUpperCase())}
+              </span>
+              <span className="max-sm:hidden">{label}</span>
+            </Button>
+          ))}
+        </div>
       </div>
       {people.length > 0 ? (
         <div role="group" aria-label="Whose line to show" className="flex flex-wrap gap-2">

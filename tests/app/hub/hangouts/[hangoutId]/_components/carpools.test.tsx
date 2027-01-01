@@ -14,6 +14,11 @@ const actionMocks = vi.hoisted(() => ({
 const toastMocks = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 const routerMocks = vi.hoisted(() => ({ refresh: vi.fn() }));
 
+vi.mock(
+  "@/components/address-field",
+  async () => import("../../../../../helpers/plain-address-field")
+);
+vi.mock("@/app/actions/correct-rides", () => ({ correctRideAction: vi.fn() }));
 vi.mock("@/app/actions/carpools", () => actionMocks);
 vi.mock("@/app/actions/hangout-transit", () => ({
   setTransitAction: vi.fn(),
@@ -211,19 +216,21 @@ describe("Carpools", () => {
     expect(screen.queryByRole("button", { name: "Offer my car" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Edit Alice's car" }));
-    const dialog = screen.getByRole("dialog");
-    expect(within(dialog).queryByLabelText(/common point/i)).not.toBeInTheDocument();
-    fireEvent.change(within(dialog).getByLabelText("Seats for riders"), { target: { value: "3" } });
-    fireEvent.change(within(dialog).getByLabelText("Start address (optional)"), {
+    const form = screen.getByRole("form", { name: "Edit Alice's car" });
+    expect(within(form).queryByLabelText(/common point/i)).not.toBeInTheDocument();
+    fireEvent.change(within(form).getByLabelText("Seats for riders"), { target: { value: "3" } });
+    fireEvent.change(within(form).getByLabelText("Start address (optional)"), {
       target: { value: "5 Start Rd" },
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save car" }));
+    fireEvent.click(within(form).getByRole("button", { name: "Save car" }));
     await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith("Car updated"));
     expect(actionMocks.updateCarAction).toHaveBeenCalledWith("car1", {
       seats: 3,
       startAddress: "5 Start Rd",
     });
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole("form", { name: "Edit Alice's car" })).not.toBeInTheDocument()
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "Remove Bob from pick up" }));
     await waitFor(() =>

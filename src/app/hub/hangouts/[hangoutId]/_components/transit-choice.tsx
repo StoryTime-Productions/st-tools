@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import type { RideDirection } from "@prisma/client";
-import { clearTransitAction, setTransitAction } from "@/app/actions/hangout-transit";
+import { useRideActions } from "@/app/hub/hangouts/[hangoutId]/_components/ride-actions";
 import { useRun } from "@/app/hub/hangouts/[hangoutId]/_components/use-run";
+import { AddressField } from "@/components/address-field";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SegmentedToggle } from "@/components/ui/segmented-toggle";
 import { RouteStrip } from "@/components/transit/line-badge";
@@ -72,6 +72,8 @@ export function TransitChoice({
   viewer,
   carsFor,
   stops = [],
+  whose,
+  picker,
 }: {
   hangoutId: string;
   transit: HangoutTransitItem[];
@@ -80,9 +82,13 @@ export function TransitChoice({
   carsFor: Record<RideDirection, string | null>;
   /** The hangout's stops that have an address, in order: where getting home can start. */
   stops?: TransitStop[];
+  /** Set when an admin is choosing for someone else. */
+  whose?: string;
+  /** Chooses whom the forms are for: it sits right above them. */
+  picker?: React.ReactNode;
 }) {
   const canChoose = viewer.going && !viewer.driving;
-  if (transit.length === 0 && !canChoose) return null;
+  if (transit.length === 0 && !canChoose && !picker) return null;
 
   return (
     <section aria-label="Public transit and Uber" className="space-y-4">
@@ -125,12 +131,18 @@ export function TransitChoice({
           })}
         </div>
       ) : (
-        <p className="text-muted-foreground">Nobody is taking public transit or an Uber.</p>
+        <p className="text-muted-foreground">
+          {whose
+            ? "Nobody took public transit or an Uber."
+            : "Nobody is taking public transit or an Uber."}
+        </p>
       )}
+      {picker}
       {canChoose
         ? TRIPS.map((trip) => (
             <TransitForm
-              key={trip.direction}
+              // the form starts over for each person
+              key={`${viewer.id}-${trip.direction}`}
               hangoutId={hangoutId}
               trip={trip}
               mine={transit.find(
@@ -139,6 +151,7 @@ export function TransitChoice({
               home={viewer.homeAddress ?? ""}
               leaving={carsFor[trip.direction]}
               stops={stops}
+              whose={whose}
             />
           ))
         : null}
@@ -153,6 +166,7 @@ function TransitForm({
   home,
   leaving,
   stops,
+  whose,
 }: {
   hangoutId: string;
   trip: { direction: RideDirection; title: string; short: string };
@@ -160,8 +174,10 @@ function TransitForm({
   home: string;
   leaving: string | null;
   stops: TransitStop[];
+  whose?: string;
 }) {
   const [isPending, run] = useRun();
+  const actions = useRideActions();
   // Getting home starts at the last stop unless the rider picks an earlier one to leave from.
   const [stopId, setStopId] = useState(stops.at(-1)?.id ?? "");
   const [start, setStart] = useState(mine?.startAddress ?? home);
@@ -179,7 +195,7 @@ function TransitForm({
         event.preventDefault();
         run(
           () =>
-            setTransitAction(hangoutId, trip.direction, {
+            actions.setTransit(hangoutId, trip.direction, {
               start: needsDestination ? undefined : start,
               startStopId: needsDestination ? stopId : undefined,
               destination,
@@ -194,13 +210,14 @@ function TransitForm({
         {mine ? (
           <span className="text-muted-foreground">
             {" "}
-            · you&apos;re taking {mine.mode === "UBER" ? "an Uber" : "public transit"}
+            · {whose ? `${whose} takes` : "you're taking"}{" "}
+            {mine.mode === "UBER" ? "an Uber" : "public transit"}
           </span>
         ) : null}
       </p>
       {leaving && !mine ? (
         <p className="text-muted-foreground text-xs">
-          This takes you off {leaving}&apos;s car for {trip.short}.
+          This takes {whose ?? "you"} off {leaving}&apos;s car for {trip.short}.
         </p>
       ) : null}
       <SegmentedToggle
@@ -254,29 +271,23 @@ function TransitForm({
           </div>
         ) : (
           <div className="flex min-w-44 flex-1 flex-col gap-1">
-            <Label htmlFor={`${id}-start`} className="text-xs">
-              Starting from
-            </Label>
-            <Input
-              id={`${id}-start`}
-              maxLength={300}
-              className="max-sm:h-11"
+            <AddressField
+              showLabel
+              mustResolve
+              label="Starting from"
               value={start}
-              onChange={(event) => setStart(event.target.value)}
+              onChange={(next) => setStart(next)}
             />
           </div>
         )}
         {needsDestination ? (
           <div className="flex min-w-44 flex-1 flex-col gap-1">
-            <Label htmlFor={`${id}-destination`} className="text-xs">
-              Going to
-            </Label>
-            <Input
-              id={`${id}-destination`}
-              maxLength={300}
-              className="max-sm:h-11"
+            <AddressField
+              showLabel
+              mustResolve
+              label="Going to"
               value={destination}
-              onChange={(event) => setDestination(event.target.value)}
+              onChange={(next) => setDestination(next)}
             />
           </div>
         ) : null}
@@ -306,10 +317,10 @@ function TransitForm({
             className="max-sm:h-11 max-sm:w-full"
             disabled={isPending}
             onClick={() =>
-              run(() => clearTransitAction(hangoutId, trip.direction), "Transit choice removed")
+              run(() => actions.clearTransit(hangoutId, trip.direction), "Transit choice removed")
             }
           >
-            Remove my choice
+            {whose ? "Remove this choice" : "Remove my choice"}
           </Button>
         ) : null}
       </div>

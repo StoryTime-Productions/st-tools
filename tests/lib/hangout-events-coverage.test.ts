@@ -15,7 +15,9 @@ const LOGGING = [
   "commitEventEdit(",
 ];
 /** Deliberately not on a hangout's timeline. */
-const EXEMPT: Record<string, string> = {};
+const EXEMPT: Record<string, string> = {
+  recomputeRoutesAction: "changes nothing anyone chose",
+};
 
 function actions(file: string) {
   const source = readFileSync(join(__dirname, "../../src/app/actions", `${file}.ts`), "utf8");

@@ -371,12 +371,7 @@ export async function recomputeRoutesAction(hangoutId: string): Promise<CarpoolA
     if (missed.length) return { error: `Couldn't find on the map: ${missed.join("; ")}` };
   }
 
-  await logHangoutEvent({
-    hangoutId,
-    actorId: user.id,
-    kind: "rides.recomputed",
-    summary: "{actor} recomputed the routes",
-  });
+  // not logged: recomputing changes nothing anyone chose
   await reroute(hangoutId);
   return { success: true };
 }

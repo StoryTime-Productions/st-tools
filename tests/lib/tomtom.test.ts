@@ -7,6 +7,45 @@ function reply(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status });
 }
 
+describe("geocodeAddress keeps to the typed street", () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubEnv("TOMTOM_API_KEY", "tt-key");
+    fetchMock.mockReset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  const answer = (freeformAddress: string) =>
+    fetchMock.mockResolvedValueOnce(
+      reply(200, { results: [{ address: { freeformAddress }, position: { lat: 1, lon: 2 } }] })
+    );
+
+  it.each([
+    ["12 Elm Street, Montreal H1H 1H1", "12 Rue Oak, Montréal"],
+    ["Rue des Érables, Montréal", "Avenue Barclay, Montréal"],
+  ])("refuses %s answered with %s", async (typed, found) => {
+    answer(found);
+    await expect(geocodeAddress(typed)).resolves.toBe("no-match");
+  });
+
+  it.each([
+    ["12 rue des erables", "12 Rue des Érables, Montréal"],
+    ["#4 12 Saint-Laurent Blvd", "12 Boulevard St-Laurent, Montréal"],
+    ["175 Rue Sainte-Catherine E", "175 Rue Ste-Catherine Est, Montréal"],
+    ["12 Elm H1H 1H1", "12 Elm Street, Montréal"],
+    ["Central Library", "475 Boulevard De Maisonneuve Est, Montréal"],
+  ])("accepts %s answered with %s", async (typed, found) => {
+    answer(found);
+    await expect(geocodeAddress(typed)).resolves.toMatchObject({ address: found });
+  });
+});
+
 describe("geocodeAddress", () => {
   const fetchMock = vi.fn();
 
@@ -39,7 +78,7 @@ describe("geocodeAddress", () => {
       lon: -79.39,
     });
     expect(fetchMock).toHaveBeenCalledWith(
-      "https://api.tomtom.com/search/2/search/290%20Bremner%20Blvd%2C%20Toronto.json?limit=1&countrySet=CA&key=tt-key",
+      "https://api.tomtom.com/search/2/search/290%20Bremner%20Blvd%2C%20Toronto.json?limit=1&countrySet=CA&lat=45.50&lon=-73.57&key=tt-key",
       { cache: "no-store" }
     );
   });
@@ -304,7 +343,7 @@ describe("suggestAddresses", () => {
     position: { lat, lon: -79.4 },
   });
 
-  it("lists typeahead matches, favouring Toronto, without repeats", async () => {
+  it("lists typeahead matches, favouring Montreal, without repeats", async () => {
     fetchMock.mockResolvedValue(
       reply(200, {
         results: [
@@ -320,7 +359,7 @@ describe("suggestAddresses", () => {
       { address: "12 Elm Avenue, Ottawa ON", lat: 45.4, lon: -79.4 },
     ]);
     expect(fetchMock).toHaveBeenCalledWith(
-      "https://api.tomtom.com/search/2/search/12%20elm.json?typeahead=true&limit=5&countrySet=CA&lat=43.65&lon=-79.38&key=tt-key",
+      "https://api.tomtom.com/search/2/search/12%20elm.json?typeahead=true&limit=5&countrySet=CA&lat=45.50&lon=-73.57&key=tt-key",
       { cache: "no-store" }
     );
   });

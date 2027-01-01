@@ -156,9 +156,25 @@ describe("planEventEdit", () => {
         },
       ],
     });
-    expect(planEventEdit(away, { members: [{ userId: MAYA }] }, names).members).toEqual([
-      { userId: MAYA },
-    ]);
+    const back = { userId: MAYA, note: "Walked" };
+    expect(planEventEdit(away, { members: [back] }, names).members).toEqual([back]);
+  });
+
+  it("refuses to add someone without a car or a note", () => {
+    const away = event({ attendees: [], guests: [] });
+    expect(() => planEventEdit(away, { members: [{ userId: MAYA }] }, names)).toThrow(/pick a car/);
+    expect(() => planEventEdit(away, { guests: [{ name: "Jamie" }] }, names)).toThrow(/pick a car/);
+    expect(() =>
+      planEventEdit(away, { guests: [{ name: "Jamie", carId: "nope" }] }, names)
+    ).toThrow("That car isn't on this hangout.");
+
+    const riding = { ...away, cars: [{ id: "c1", driverId: SAM }] };
+    const plan = planEventEdit(
+      riding,
+      { members: [{ userId: SAM }], guests: [{ name: "Jamie", carId: "c1" }] },
+      names
+    );
+    expect(plan.guestsToAdd).toEqual([{ name: "Jamie", commute: null, carId: "c1" }]);
   });
 
   it("matches guests by name ignoring case: keeps, updates a note, drops and adds", () => {
@@ -205,8 +221,14 @@ describe("applyEventEdit", () => {
         place: "Cinema Deluxe",
         minutes: 155,
         startTime: "21:25",
-        members: [{ userId: MAYA, note: "Drove, picked up four" }, { userId: SAM }],
-        guests: [{ name: "Reese", note: "Rode" }, { name: "Jamie" }],
+        members: [
+          { userId: MAYA, note: "Drove, picked up four" },
+          { userId: SAM, note: "Walked" },
+        ],
+        guests: [
+          { name: "Reese", note: "Rode" },
+          { name: "Jamie", note: "Walked" },
+        ],
       },
       names
     );
@@ -225,11 +247,10 @@ describe("applyEventEdit", () => {
       create: { hangoutId: "h1", userId: MAYA, status: "GOING", commute: "Drove, picked up four" },
       update: { status: "GOING", commute: "Drove, picked up four" },
     });
-    // a member with no note given is upserted without touching the saved note
     expect(db.hangoutAttendee.upsert).toHaveBeenCalledWith({
       where: { hangoutId_userId: { hangoutId: "h1", userId: SAM } },
-      create: { hangoutId: "h1", userId: SAM, status: "GOING" },
-      update: { status: "GOING" },
+      create: { hangoutId: "h1", userId: SAM, status: "GOING", commute: "Walked" },
+      update: { status: "GOING", commute: "Walked" },
     });
     expect(db.hangoutAttendee.updateMany).toHaveBeenCalledWith({
       where: { hangoutId: "h1", userId: { in: [PRIYA] } },
@@ -241,7 +262,7 @@ describe("applyEventEdit", () => {
       data: { commute: "Rode" },
     });
     expect(db.hangoutGuest.createMany).toHaveBeenCalledWith({
-      data: [{ hangoutId: "h1", name: "Jamie", commute: null }],
+      data: [{ hangoutId: "h1", name: "Jamie", commute: "Walked" }],
     });
   });
 
