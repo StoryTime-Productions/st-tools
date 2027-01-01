@@ -3,7 +3,7 @@ import { logHangoutEvent } from "@/lib/hangout-events";
 import { revalidateHangoutPage } from "@/lib/hangout-live";
 import { hasEnded } from "@/lib/hangouts";
 import { prisma } from "@/lib/prisma";
-import { recomputeRoutes } from "@/lib/routes";
+import { recomputeRoutes, recomputeTransit } from "@/lib/routes";
 import { geocodeAddress, locateAddress } from "@/lib/tomtom";
 
 /**
@@ -200,7 +200,15 @@ export async function setGuestTransit(
       update: data,
     }),
   ]);
-  return saved(hangoutId, actorId, `{actor} recorded ${guest.name}'s trip (${WORDS[direction]})`);
+  const done = await saved(
+    hangoutId,
+    actorId,
+    `{actor} recorded ${guest.name}'s trip (${WORDS[direction]})`
+  );
+  // routing the cars of a finished hangout leaves transit alone, so the new trip is planned here
+  await recomputeTransit(hangoutId);
+  revalidateHangoutPage(hangoutId);
+  return done;
 }
 
 export async function clearGuestTransit(
