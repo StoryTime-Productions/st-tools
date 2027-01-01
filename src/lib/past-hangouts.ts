@@ -87,6 +87,8 @@ export const pastHangoutSchema = z
             plusOneOf: person.optional(),
             /** The driver of the car they rode in; that driver must be in `cars`. */
             rodeWith: person.optional(),
+            /** How they got there and back, when they were in no listed car. */
+            commute: text(300).optional(),
           })
           .strict()
       )
@@ -173,6 +175,7 @@ interface Plan {
     name: string;
     plusOneOfId: string | null;
     rodeWithId: string | null;
+    commute: string | null;
   }[];
   cars: { driverId: string; seats: number; startAddress: string | null; riderIds: string[] }[];
   costs: { title: string; amountCents: number; collectorId: string; participantIds: string[] }[];
@@ -262,7 +265,7 @@ export function planPeople(input: PastHangoutInput, members: Member[]): Plan | P
         });
       }
     }
-    return { name: guest.name, plusOneOfId, rodeWithId };
+    return { name: guest.name, plusOneOfId, rodeWithId, commute: guest.commute ?? null };
   });
 
   const costs = input.costs.map((cost, index) => {
@@ -297,6 +300,32 @@ export function planPeople(input: PastHangoutInput, members: Member[]): Plan | P
     seen.add(key);
     return [{ userId, index }];
   });
+
+  // everyone who came needs their travel recorded: a car, a commute or a note. Asked only once the
+  // rest is right, so a mistyped name is not reported twice.
+  if (!problems.length) {
+    const travelled = new Set([
+      ...driverIds,
+      ...riding,
+      ...commutes.map((commute) => commute.userId),
+    ]);
+    attendees.forEach((attendee, index) => {
+      if (!attendee.commute && !travelled.has(attendee.userId)) {
+        problems.push({
+          path: `attendees[${index}]`,
+          message: "Say how they got there: a car, a commute or a commute note",
+        });
+      }
+    });
+    guests.forEach((guest, index) => {
+      if (!guest.commute && !input.guests[index].rodeWith) {
+        problems.push({
+          path: `guests[${index}]`,
+          message: "Say how they got there: rodeWith or a commute note",
+        });
+      }
+    });
+  }
 
   if (problems.length) return problems;
   return {
@@ -410,6 +439,7 @@ async function writeChildren(
         name: guest.name,
         plusOneOfId: guest.plusOneOfId,
         carId: guest.rodeWithId ? (carByDriver.get(guest.rodeWithId) ?? null) : null,
+        commute: guest.commute,
       })),
     });
   }
