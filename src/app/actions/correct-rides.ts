@@ -12,6 +12,14 @@ import {
 } from "@/app/actions/carpools";
 import { clearTransitAction, setTransitAction } from "@/app/actions/hangout-transit";
 import { runAs } from "@/lib/api-actor";
+import {
+  assignGuest,
+  clearGuestTransit,
+  findGuest,
+  offerGuestCar,
+  setGuestTransit,
+  unassignGuest,
+} from "@/lib/guest-rides";
 import { getCurrentUser } from "@/lib/get-current-user";
 import { prisma } from "@/lib/prisma";
 
@@ -51,6 +59,27 @@ export async function correctRideAction(
 ): Promise<{ success: true } | { error: string }> {
   const admin = await getCurrentUser();
   if (admin?.role !== "ADMIN") return { error: "Forbidden: Admin access required" };
+
+  // a guest has no account to act as, so their rides are written for them
+  if ("userId" in change) {
+    const guest = await findGuest(hangoutId, change.userId);
+    // run as the admin all the same, so a finished hangout is re-routed like any correction
+    if (guest)
+      return runAs(admin, `edited by ${admin.name ?? admin.email}`, async () => {
+        switch (change.do) {
+          case "offerCar":
+            return offerGuestCar(admin.id, hangoutId, guest.id, change.seats, change.address);
+          case "assign":
+            return assignGuest(admin.id, change.carId, guest.id, change.direction, change.point);
+          case "unassign":
+            return unassignGuest(admin.id, change.carId, guest.id, change.direction);
+          case "transit":
+            return setGuestTransit(admin.id, hangoutId, guest.id, change.direction, change.values);
+          default:
+            return clearGuestTransit(admin.id, hangoutId, guest.id, change.direction);
+        }
+      });
+  }
 
   // offering a car and choosing transit are a person's own actions, so they run as that person
   const forThem =
