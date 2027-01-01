@@ -41,6 +41,14 @@ import {
 import { clearTransitAction, setTransitAction } from "@/app/actions/hangout-transit";
 import { runAs } from "@/lib/api-actor";
 import { resolveMember, type Member, type Problem } from "@/lib/api-people";
+import {
+  assignGuest,
+  clearGuestTransit,
+  findGuest,
+  offerGuestCar,
+  setGuestTransit,
+  unassignGuest,
+} from "@/lib/guest-rides";
 import type { ApiCaller } from "@/lib/api-token";
 import { prisma } from "@/lib/prisma";
 import { openPastThread } from "@/lib/hangout-discord";
@@ -125,6 +133,15 @@ function op<S extends z.ZodType>(
   run: (args: z.infer<S>, ctx: Ctx) => Promise<unknown>
 ): Op {
   return { summary, schema, run: run as Op["run"] };
+}
+
+/** The guest meant by `ref` on the hangout this car belongs to, if it is a guest. */
+async function guestOnCar(carId: string, ref: string) {
+  const car = await prisma.hangoutCar.findUnique({
+    where: { id: carId },
+    select: { hangoutId: true },
+  });
+  return car ? findGuest(car.hangoutId, ref) : null;
 }
 
 const id = z.string().uuid();
@@ -290,6 +307,7 @@ export const OPS: Record<string, Op> = {
           cars: {
             include: {
               driver: { select: { name: true, homeAddress: true } },
+              driverGuest: { select: { name: true } },
               riders: { select: { userId: true } },
               passengers: {
                 select: {
@@ -311,6 +329,9 @@ export const OPS: Record<string, Op> = {
               startAddress: true,
               destAddress: true,
               user: { select: { name: true } },
+              guestId: true,
+              guest: { select: { name: true } },
+              route: true,
             },
           },
           costs: {
@@ -341,7 +362,12 @@ export const OPS: Record<string, Op> = {
       if (!hangout) throw new OpError("Hangout not found", 404);
       const { stopRoute, ...rest } = hangout;
       void stopRoute;
-      return rest;
+      // the planned path is long and of no use to a caller: only how long it takes, or why not
+      const transit = (rest.transit ?? []).map(({ route, ...row }) => {
+        const plan = route as { minutes?: number; error?: string } | null;
+        return { ...row, minutes: plan?.minutes ?? null, routeError: plan?.error ?? null };
+      });
+      return rest.transit ? { ...rest, transit } : rest;
     }
   ),
 
@@ -396,11 +422,11 @@ export const OPS: Record<string, Op> = {
         .optional()
         .describe("How long the main place lasted"),
       members: z
-        .array(o({ person, note: text(300) }))
+        .array(o({ person, note: text(300), carId: id.optional() }))
         .max(200)
         .optional(),
       guests: z
-        .array(o({ name: z.string().trim().min(1).max(80), note: text(300) }))
+        .array(o({ name: z.string().trim().min(1).max(80), note: text(300), carId: id.optional() }))
         .max(100)
         .optional(),
     }),
@@ -414,6 +440,7 @@ export const OPS: Record<string, Op> = {
                   members.map(async (m) => ({
                     userId: await ctx.person(m.person, "members"),
                     note: m.note,
+                    carId: m.carId,
                   }))
                 )
               : undefined,
@@ -616,17 +643,31 @@ export const OPS: Record<string, Op> = {
     }
   ),
   "car.offer": op(
-    "Give a Going member a car with N seats. homeAddress is needed if they have none saved.",
+    "Give a Going member, or a guest by name, a car with N seats. homeAddress is the start: required for a guest, and for a member with none saved.",
     o({
       hangoutId,
       person,
       seats: z.number().int().min(1).max(12),
       homeAddress: z.string().max(300).optional(),
     }),
-    async (args, ctx) =>
-      ctx.as(await ctx.person(args.person), async () =>
+    async (args, ctx) => {
+      const guest = await findGuest(args.hangoutId, args.person);
+      if (guest)
+        return ctx.admin(async () =>
+          done(
+            await offerGuestCar(
+              ctx.caller.user.id,
+              args.hangoutId,
+              guest.id,
+              args.seats,
+              args.homeAddress
+            )
+          )
+        );
+      return ctx.as(await ctx.person(args.person), async () =>
         done(await offerCarAction(args.hangoutId, args.seats, args.homeAddress))
-      )
+      );
+    }
   ),
   "car.update": op(
     "Change a car's seats or start address.",
@@ -646,10 +687,11 @@ export const OPS: Record<string, Op> = {
     ctx.admin(async () => done(await removeCarAction(carId)))
   ),
   "ride.assign": op(
-    "Put a Going member on a car's PICKUP (getting there) or DROPOFF (getting home) list, from their HOME, another RIDER_HOME, or a COMMON address.",
+    "Put a Going member, or a guest by name, on a car's PICKUP (getting there) or DROPOFF (getting home) list, from their HOME, another RIDER_HOME, or a COMMON address.",
     o({ carId: id, person, direction: z.enum(RideDirection), point }),
     async (args, ctx) => {
-      const userId = await ctx.person(args.person);
+      const guest = await guestOnCar(args.carId, args.person);
+      const userId = guest ? null : await ctx.person(args.person);
       const chosen =
         args.point.kind === "RIDER_HOME"
           ? {
@@ -658,7 +700,11 @@ export const OPS: Record<string, Op> = {
             }
           : args.point;
       return ctx.admin(async () =>
-        done(await assignPassengerAction(args.carId, userId, args.direction, chosen))
+        done(
+          guest
+            ? await assignGuest(ctx.caller.user.id, args.carId, guest.id, args.direction, chosen)
+            : await assignPassengerAction(args.carId, userId!, args.direction, chosen)
+        )
       );
     }
   ),
@@ -666,9 +712,14 @@ export const OPS: Record<string, Op> = {
     "Take a member off a car's PICKUP or DROPOFF list.",
     o({ carId: id, person, direction: z.enum(RideDirection) }),
     async (args, ctx) => {
-      const userId = await ctx.person(args.person);
+      const guest = await guestOnCar(args.carId, args.person);
+      const userId = guest ? null : await ctx.person(args.person);
       return ctx.admin(async () =>
-        done(await unassignPassengerAction(args.carId, userId, args.direction))
+        done(
+          guest
+            ? await unassignGuest(ctx.caller.user.id, args.carId, guest.id, args.direction)
+            : await unassignPassengerAction(args.carId, userId!, args.direction)
+        )
       );
     }
   ),
@@ -688,18 +739,32 @@ export const OPS: Record<string, Op> = {
       destination: z.string().max(300).nullable().optional(),
       mode: z.enum(TransitMode).optional(),
     }),
-    async ({ hangoutId, person: ref, direction, ...values }, ctx) =>
-      ctx.as(await ctx.person(ref), async () =>
+    async ({ hangoutId, person: ref, direction, ...values }, ctx) => {
+      const guest = await findGuest(hangoutId, ref);
+      if (guest)
+        return ctx.admin(async () =>
+          done(await setGuestTransit(ctx.caller.user.id, hangoutId, guest.id, direction, values))
+        );
+      return ctx.as(await ctx.person(ref), async () =>
         done(await setTransitAction(hangoutId, direction, values))
-      )
+      );
+    }
   ),
   "transit.clear": op(
     "Remove a member's transit choice for one direction.",
     o({ hangoutId, person, direction: z.enum(RideDirection) }),
-    async (args, ctx) =>
-      ctx.as(await ctx.person(args.person), async () =>
+    async (args, ctx) => {
+      const guest = await findGuest(args.hangoutId, args.person);
+      if (guest)
+        return ctx.admin(async () =>
+          done(
+            await clearGuestTransit(ctx.caller.user.id, args.hangoutId, guest.id, args.direction)
+          )
+        );
+      return ctx.as(await ctx.person(args.person), async () =>
         done(await clearTransitAction(args.hangoutId, args.direction))
-      )
+      );
+    }
   ),
 
   // ── Costs and payments ──────────────────────────────────────────────────────

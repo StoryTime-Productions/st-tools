@@ -72,12 +72,15 @@ async function load() {
       update: vi.fn().mockResolvedValue({}),
     },
     hangout: { findUnique: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
+    hangoutCar: { findUnique: vi.fn().mockResolvedValue(null) },
     hangoutCost: { findUnique: vi.fn().mockResolvedValue({ collectorId: "u-member" }) },
     bucketItem: { findMany: vi.fn().mockResolvedValue([]) },
   };
   const locateAddress = vi.fn().mockResolvedValue({ address: "1 Main St", lat: 1, lon: 2 });
   vi.doMock("@/lib/prisma", () => ({ prisma }));
   vi.doMock("@/lib/tomtom", () => ({ locateAddress }));
+  // nobody here is a guest; guest rides have their own tests
+  vi.doMock("@/lib/guest-rides", () => ({ findGuest: vi.fn().mockResolvedValue(null) }));
   const mod = await import("@/lib/admin-ops");
   const ctx = mod.makeCtx({
     tokenId: "t1",
