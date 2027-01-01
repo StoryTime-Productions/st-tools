@@ -13,6 +13,8 @@ import { getCurrentUser } from "@/lib/get-current-user";
 import { queueUpdate } from "@/lib/hangout-updates";
 import { logHangoutEvent } from "@/lib/hangout-events";
 import { hangoutEnded } from "@/lib/hangouts";
+import { actingAs } from "@/lib/api-actor";
+import { locateMissing } from "@/lib/routes";
 import { prisma } from "@/lib/prisma";
 import { clearFromRides, goingUser } from "@/lib/rides";
 import { recomputeRoutes } from "@/lib/routes";
@@ -48,8 +50,10 @@ async function ownedCar(carId: string) {
       hangoutId: true,
       driverId: true,
       startAddress: true,
+      startLat: true,
       seats: true,
       driver: { select: { name: true, email: true } },
+      driverGuest: { select: { name: true } },
       hangout: { select: { status: true } },
       passengers: {
         select: {
@@ -65,8 +69,10 @@ async function ownedCar(carId: string) {
   if (!car) return { error: CAR_GONE } as const;
   if (car.driverId !== user.id && user.role !== Role.ADMIN) return { error: NOT_YOURS } as const;
   if (await hangoutEnded(car.hangoutId)) return { error: ENDED } as const;
-  // guests only drive on a hangout written after the fact, which is over
-  const { driver } = car;
+  // a guest has no account, so only a token can change their car
+  const driver =
+    car.driver ??
+    (actingAs() && car.driverGuest ? { name: car.driverGuest.name, email: "" } : null);
   if (!driver) return { error: NOT_YOURS } as const;
   return { car: { ...car, driver }, userId: user.id };
 }
@@ -157,7 +163,10 @@ export async function updateCarAction(
   const riding = seatsUsed(car.passengers);
   if (parsed.data.seats < riding) return { error: `${riding} riders already; remove some first` };
 
-  const start = await locateAddress(parsed.data.startAddress || null, car.startAddress);
+  const start = await locateAddress(
+    parsed.data.startAddress || null,
+    car.startLat === null ? null : car.startAddress
+  );
   if (start && "error" in start) return { error: start.error! };
 
   await prisma.hangoutCar.update({
@@ -357,13 +366,12 @@ export async function recomputeRoutesAction(hangoutId: string): Promise<CarpoolA
   if (user?.role !== Role.ADMIN) return { error: "Forbidden: Admin access required" };
   if (!uuid.safeParse(hangoutId).success) return { error: "Hangout not found" };
   if (await hangoutEnded(hangoutId)) return { error: ENDED };
+  if (actingAs()) {
+    const missed = await locateMissing(hangoutId);
+    if (missed.length) return { error: `Couldn't find on the map: ${missed.join("; ")}` };
+  }
 
-  await logHangoutEvent({
-    hangoutId,
-    actorId: user.id,
-    kind: "rides.recomputed",
-    summary: "{actor} recomputed the routes",
-  });
+  // not logged: recomputing changes nothing anyone chose
   await reroute(hangoutId);
   return { success: true };
 }

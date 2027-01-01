@@ -97,6 +97,7 @@ describe("getItemTimeline", () => {
     const entries = await getItemTimeline("item1");
     expect(prisma.hangoutEvent.findMany.mock.calls[0][0].where).toEqual({
       hangout: { bucketItemId: "item1" },
+      kind: { not: "rides.recomputed" },
     });
     expect(entries[0]).toMatchObject({
       family: "Discord",

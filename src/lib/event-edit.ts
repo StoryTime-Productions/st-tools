@@ -22,7 +22,7 @@ export const eventDetailsSchema = z.object({
   /** Minutes the main place lasted. */
   minutes: z.number().int().min(1, "A length is at least a minute").max(1440).optional(),
   members: z
-    .array(z.object({ userId: z.string().uuid(), note }))
+    .array(z.object({ userId: z.string().uuid(), note, carId: z.string().uuid().optional() }))
     .max(200)
     .optional(),
   guests: z
@@ -30,6 +30,7 @@ export const eventDetailsSchema = z.object({
       z.object({
         name: z.string().trim().min(1, "A guest needs a name").max(80, "Keep guest names short"),
         note,
+        carId: z.string().uuid().optional(),
       })
     )
     .max(100, "That is a lot of guests")

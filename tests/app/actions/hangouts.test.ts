@@ -88,7 +88,7 @@ async function loadModule() {
       ? { address: null, lat: null, lon: null }
       : address === previous
         ? null
-        : { address, lat: null, lon: null }
+        : { address, lat: 43.6, lon: -79.4 }
   );
   vi.doMock("@/lib/tomtom", () => ({ locateAddress }));
   const recomputeRoutes = vi.fn();
@@ -97,7 +97,8 @@ async function loadModule() {
   vi.doMock("@/lib/cost-shares", () => ({ resplitCosts }));
   const uploadCover = vi.fn();
   const hangoutEnded = vi.fn().mockResolvedValue(false);
-  vi.doMock("@/lib/hangouts", () => ({ hangoutEnded }));
+  const hasEnded = vi.fn().mockResolvedValue(false);
+  vi.doMock("@/lib/hangouts", () => ({ hangoutEnded, hasEnded }));
   const announceHangout = vi.fn();
   const announceCancel = vi.fn();
   const announceLockIn = vi.fn();
@@ -125,6 +126,7 @@ async function loadModule() {
     recomputeRoutes,
     resplitCosts,
     hangoutEnded,
+    hasEnded,
     announceHangout,
     renameHangoutThread,
     refreshAnnouncement,
@@ -528,7 +530,7 @@ describe("hangout actions", () => {
     });
   });
 
-  it("freezes attendance, reopening and itinerary edits once the hangout has ended", async () => {
+  it("freezes attendance and reopening once the hangout has ended", async () => {
     const mod = await loadModule();
     mod.hangoutEnded.mockResolvedValue(true);
     mod.prisma.hangout.findUnique.mockResolvedValue({ status: "SCHEDULED" });
@@ -547,17 +549,33 @@ describe("hangout actions", () => {
     ).resolves.toEqual(ended);
 
     mod.getCurrentUser.mockResolvedValue(admin);
-    for (const result of [
-      mod.reopenAvailabilityAction(HANGOUT_ID),
-      mod.addStopAction(HANGOUT_ID, stopValues),
-      mod.updateStopAction(STOP_ID, stopValues),
-      mod.deleteStopAction(STOP_ID),
-      mod.moveStopAction(STOP_ID, 1),
-    ]) {
+    for (const result of [mod.reopenAvailabilityAction(HANGOUT_ID)]) {
       await expect(result).resolves.toEqual(ended);
     }
     expect(mod.prisma.hangoutAttendee.upsert).not.toHaveBeenCalled();
-    expect(mod.prisma.hangoutStop.delete).not.toHaveBeenCalled();
+  });
+
+  it("lets an admin correct the itinerary after the event without posting anything", async () => {
+    const mod = await loadModule();
+    mod.hasEnded.mockResolvedValue(true);
+    mod.getCurrentUser.mockResolvedValue(admin);
+    mod.prisma.hangout.findFirst.mockResolvedValue({ stops: [] });
+    mod.prisma.hangoutStop.findFirst.mockResolvedValue({
+      id: STOP_ID,
+      hangoutId: HANGOUT_ID,
+      position: 1,
+      address: null,
+      title: "Dinner",
+    });
+
+    for (const result of [
+      mod.addStopAction(HANGOUT_ID, stopValues),
+      mod.updateStopAction(STOP_ID, stopValues),
+      mod.deleteStopAction(STOP_ID),
+    ]) {
+      await expect(result).resolves.toEqual({ success: true });
+    }
+    expect(mod.queueUpdate).not.toHaveBeenCalled();
   });
 
   it("sets the caller's own attendance on a scheduled hangout", async () => {
@@ -649,7 +667,7 @@ describe("hangout actions", () => {
       },
     });
     expect(mod.revalidatePath).toHaveBeenCalledWith(`/hub/hangouts/${HANGOUT_ID}`);
-    expect(mod.recomputeRoutes).toHaveBeenCalledWith(HANGOUT_ID);
+    expect(mod.recomputeRoutes).toHaveBeenCalledWith(HANGOUT_ID, { past: false });
     expect(mod.queueUpdate).toHaveBeenCalledWith(HANGOUT_ID, "Itinerary", "—", "Added Dinner");
 
     mod.prisma.hangout.findFirst.mockResolvedValueOnce({ stops: [] });
@@ -660,7 +678,7 @@ describe("hangout actions", () => {
 
     await mod.addStopAction(HANGOUT_ID, stopValues);
     expect(mod.prisma.hangoutStop.create).toHaveBeenLastCalledWith({
-      data: expect.objectContaining({ address: "290 bremner", lat: null, lon: null }),
+      data: expect.objectContaining({ address: "290 bremner", lat: 43.6, lon: -79.4 }),
     });
   });
 
@@ -793,7 +811,7 @@ describe("hangout actions", () => {
     await expect(mod.deleteStopAction(STOP_ID)).resolves.toEqual({ success: true });
     expect(mod.prisma.hangoutStop.delete).toHaveBeenCalledWith({ where: { id: STOP_ID } });
     expect(mod.queueUpdate).toHaveBeenLastCalledWith(HANGOUT_ID, "Itinerary", "Dinner", "removed");
-    expect(mod.recomputeRoutes).toHaveBeenCalledWith(HANGOUT_ID);
+    expect(mod.recomputeRoutes).toHaveBeenCalledWith(HANGOUT_ID, { past: false });
 
     mod.prisma.hangoutStop.findFirst
       .mockResolvedValueOnce(stop)
@@ -869,7 +887,10 @@ describe("updatePastEventAction", () => {
     description: "Movie night",
     startTime: "21:25",
     minutes: 155,
-    members: [{ userId: SAM, note: "Drove" }, { userId: ANN }],
+    members: [
+      { userId: SAM, note: "Drove" },
+      { userId: ANN, note: "Walked" },
+    ],
     guests: [{ name: "devon" }, { name: "Taylor", note: "Rode with Sam" }],
     ...over,
   });

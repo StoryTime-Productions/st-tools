@@ -1,3 +1,4 @@
+import { actingAs } from "@/lib/api-actor";
 import type {
   AttendanceStatus,
   HangoutStatus,
@@ -65,6 +66,7 @@ export interface HangoutGuestItem {
 export interface HangoutAttendeeItem {
   userId: string;
   name: string;
+  avatarUrl?: string | null;
   status: AttendanceStatus;
   /** How they got there and back, in words (a past hangout's note). */
   commute: string | null;
@@ -206,8 +208,16 @@ const STOP_SELECT = {
   costItemId: true,
 } as const;
 
-/** True once a Scheduled hangout's end time has passed; edits and attendance freeze then (L3). */
+/**
+ * True when a hangout is closed to edits: it is over (L3). An API token may change any event, past
+ * ones included, so nothing is closed to it.
+ */
 export async function hangoutEnded(hangoutId: string) {
+  return !actingAs() && hasEnded(hangoutId);
+}
+
+/** True once a Scheduled hangout's end time has passed, whoever is asking. */
+export async function hasEnded(hangoutId: string) {
   const hangout = await prisma.hangout.findUnique({
     where: { id: hangoutId },
     select: {
@@ -245,7 +255,7 @@ export async function getHangoutDetail(hangoutId: string): Promise<HangoutDetail
           userId: true,
           status: true,
           commute: true,
-          user: { select: { name: true, email: true } },
+          user: { select: { name: true, email: true, avatarUrl: true } },
         },
         orderBy: { user: { name: "asc" } },
       },
@@ -383,12 +393,14 @@ export async function getHangoutDetail(hangoutId: string): Promise<HangoutDetail
         cars.some(
           (car) =>
             car.driver?.id === userId ||
-            car.passengers.some((p) => p.direction === direction && p.user?.id === userId)
+            car.passengers.some((p) => p.direction === direction && p.user?.id === userId) ||
+            car.riders?.some((r) => r.user?.id === userId)
         ) || transit.some((t) => t.direction === direction && t.user?.id === userId);
       return {
         userId,
         status,
         commute,
+        avatarUrl: user.avatarUrl,
         name: user.name ?? user.email,
         needsRide: {
           pickup: status === "GOING" && !covered("PICKUP"),
@@ -400,12 +412,18 @@ export async function getHangoutDetail(hangoutId: string): Promise<HangoutDetail
 }
 
 /** Everyone who can be named collector of a cost item. */
-export async function getMemberOptions(): Promise<{ id: string; name: string }[]> {
+export async function getMemberOptions(): Promise<
+  { id: string; name: string; avatarUrl: string | null }[]
+> {
   const users = await prisma.user.findMany({
-    select: { id: true, name: true, email: true },
+    select: { id: true, name: true, email: true, avatarUrl: true },
     orderBy: { name: "asc" },
   });
-  return users.map((user) => ({ id: user.id, name: user.name ?? user.email }));
+  return users.map((user) => ({
+    id: user.id,
+    name: user.name ?? user.email,
+    avatarUrl: user.avatarUrl,
+  }));
 }
 
 export async function getAvailabilityResponses(hangoutId: string): Promise<AvailabilityResponse[]> {

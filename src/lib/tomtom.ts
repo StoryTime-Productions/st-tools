@@ -5,13 +5,14 @@ export interface GeocodedAddress {
 }
 
 interface SearchResult {
+  type?: string;
   poi?: { name: string };
   address: { freeformAddress: string };
   position: { lat: number; lon: number };
 }
 
-// suggestions lean towards where the group lives; an explicit city in the text still wins
-const BIAS = "lat=43.65&lon=-79.38";
+// searches lean towards where the group lives (Montreal); an explicit city in the text still wins
+const BIAS = "lat=45.50&lon=-73.57";
 
 function toAddress({ poi, address, position }: SearchResult): GeocodedAddress {
   const text = address.freeformAddress;
@@ -37,28 +38,69 @@ async function search(query: string, params: string): Promise<SearchResult[] | n
 /** Matches for a half-typed address; empty when there are none or TomTom can't be used. */
 export async function suggestAddresses(query: string): Promise<GeocodedAddress[]> {
   const results = await search(query, `typeahead=true&limit=5&countrySet=CA&${BIAS}`);
-  const matches = (results ?? []).map(toAddress);
+  // only offer what saving will accept: not a whole town or a street with no number
+  const matches = (results ?? [])
+    .filter((result) => !["Geography", "Street"].includes(result.type ?? ""))
+    .map(toAddress);
   return [...new Map(matches.map((match) => [match.address, match])).values()];
+}
+
+const STREET_WORDS =
+  /\b(rue|avenue|ave|av|boulevard|boul|blvd|bd|chemin|ch|street|road|rd|drive|dr|de|des|du|la|le|les|l|d)\b/g;
+
+// words compared without accents or case, "Sainte" and "Saint" shortened the way TomTom may answer
+const words = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/\bsainte\b/g, "ste")
+    .replace(/\bsaint\b/g, "st");
+
+/**
+ * False when the typed text names a street that the match is not on: fuzzy search will happily
+ * answer with a neighbouring street, usually because the postal code points there.
+ */
+function sameStreet(typed: string, found: string) {
+  // only text that reads as a street address; a named place is matched as TomTom sees it
+  const street = words(typed.split(",")[0]).match(
+    /^\s*(?:#?\d+[a-z]?\s+|(?=(?:rue|avenue|boulevard|boul|chemin)\b))(.+)$/
+  )?.[1];
+  if (!street) return true;
+  const answer = words(found);
+  return street
+    .replace(/[a-z]\d[a-z]\s*\d[a-z]\d.*/, "")
+    .replace(STREET_WORDS, " ")
+    .split(/[^a-z0-9]+/)
+    .filter(
+      (word) => word.length > 1 && !/^(ouest|est|nord|sud|west|east|apt|app|unit)$/.test(word)
+    )
+    .filter((word) => !/^\d+$/.test(word))
+    .every((word) => answer.includes(word));
 }
 
 /** Best TomTom fuzzy-search match in Canada (addresses and named places), "no-match", or null when TomTom can't be used (no key, 403/429, outage). */
 export async function geocodeAddress(query: string): Promise<GeocodedAddress | "no-match" | null> {
-  const results = await search(query, "limit=1&countrySet=CA");
+  const results = await search(query, `limit=1&countrySet=CA&${BIAS}`);
   if (!results) return null;
-  return results[0] ? toAddress(results[0]) : "no-match";
+  // a whole town or a street with no number is not somewhere to go
+  if (!results[0] || ["Geography", "Street"].includes(results[0].type ?? "")) return "no-match";
+  const match = toAddress(results[0]);
+  return sameStreet(query, match.address) ? match : "no-match";
 }
 
 /**
  * Resolve a typed address for saving: null when it is unchanged from `previous`,
- * cleared fields for an empty one, an error for no match, the raw text without
- * coordinates when TomTom is unavailable.
+ * cleared fields for an empty one, and an error for anything that can't be put on the map, so
+ * an address is never saved without its coordinates.
  */
 export async function locateAddress(address: string | null, previous?: string | null) {
   if (!address) return { address: null, lat: null, lon: null };
   if (address === previous) return null;
   const match = await geocodeAddress(address);
   if (match === "no-match") return { error: "Couldn't find that address. Check it and try again." };
-  return { address: match?.address ?? address, lat: match?.lat ?? null, lon: match?.lon ?? null };
+  if (!match) return { error: "Couldn't look up that address right now. Try again." };
+  return { address: match.address, lat: match.lat, lon: match.lon };
 }
 
 export interface Point {
@@ -131,6 +173,17 @@ function legPath(points: { latitude: number; longitude: number }[]) {
   );
 }
 
+/** TomTom caps requests per second and a recompute sends them back to back, so wait out a 429. */
+async function fetchRoute(url: string) {
+  let response = await fetch(url, { cache: "no-store" });
+  for (const wait of [500, 1500, 3000]) {
+    if (response.status !== 429) break;
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    response = await fetch(url, { cache: "no-store" });
+  }
+  return response;
+}
+
 /** One leg per consecutive pair of points, in the given order (never reordered), leaving at `departAt`. */
 export async function routeLegs(
   points: Point[],
@@ -142,7 +195,7 @@ export async function routeLegs(
   const stops = points.map((p) => `${p.lat},${p.lon}`).join(":");
   const url = `https://api.tomtom.com/routing/1/calculateRoute/${stops}/json?departAt=${departAt.toISOString()}&traffic=true&key=${key}`;
   try {
-    const response = await fetch(url, { cache: "no-store" });
+    const response = await fetchRoute(url);
     if (!response.ok) return { error: `Routing failed (${response.status})` };
     const { routes } = (await response.json()) as {
       routes: {
@@ -178,7 +231,7 @@ export async function routeVia(
       : `departAt=${time.departAt.toISOString()}`;
   const url = `https://api.tomtom.com/routing/1/calculateRoute/${points}/json?${when}&traffic=true&computeBestOrder=${waypoints.length > 1}&key=${key}`;
   try {
-    const response = await fetch(url, { cache: "no-store" });
+    const response = await fetchRoute(url);
     if (!response.ok) return { error: `Routing failed (${response.status})` };
     const { routes, optimizedWaypoints } = (await response.json()) as {
       routes: {

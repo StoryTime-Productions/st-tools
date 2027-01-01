@@ -18,9 +18,9 @@ export interface EventEdit {
   /** How long the main place lasted, in minutes. */
   minutes?: number;
   /** The members who came: the whole set. A member left out becomes Not going. Absent leaves it. */
-  members?: { userId: string; note?: string | null }[];
+  members?: { userId: string; note?: string | null; carId?: string }[];
   /** The guests who came: the whole set, matched by name. Absent leaves it. */
-  guests?: { name: string; note?: string | null }[];
+  guests?: { name: string; note?: string | null; carId?: string }[];
 }
 
 export interface LoadedEvent {
@@ -36,6 +36,7 @@ export interface LoadedEvent {
     user: { name: string | null; email: string };
   }[];
   guests: { id: string; name: string; commute: string | null }[];
+  cars?: { id: string; driverId: string | null }[];
 }
 
 export type StopPlan =
@@ -52,11 +53,11 @@ export type StopPlan =
 export interface EventPlan {
   hangout: { title?: string; description?: string | null; startSlot?: string };
   stop: StopPlan | null;
-  members: { userId: string; note?: string | null }[];
+  members: { userId: string; note?: string | null; carId?: string }[];
   leaving: string[];
   guestsToDrop: string[];
-  guestsToUpdate: { id: string; commute: string | null }[];
-  guestsToAdd: { name: string; commute: string | null }[];
+  guestsToUpdate: { id: string; commute?: string | null; carId?: string }[];
+  guestsToAdd: { name: string; commute: string | null; carId?: string }[];
   before: Record<string, string>;
   after: Record<string, string>;
   /** Nothing would change. */
@@ -64,6 +65,10 @@ export interface EventPlan {
 }
 
 export class EventEditError extends Error {}
+
+/** Nobody is added without a record of how they travelled: a car, or a note. */
+const unrecorded = (name: string) =>
+  new EventEditError(`Say how ${name} got there: pick a car or add a note.`);
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const nameKey = (name: string) => name.trim().toLowerCase();
@@ -163,6 +168,10 @@ export function planEventEdit(
     }
   }
 
+  const onCar = (carId: string) => {
+    if (!event.cars?.some((car) => car.id === carId))
+      throw new EventEditError("That car isn't on this hangout.");
+  };
   const wasGoing = event.attendees.filter((a) => a.status === AttendanceStatus.GOING);
   const noteChanges: string[] = [];
   if (edit.members !== undefined) {
@@ -173,8 +182,20 @@ export function planEventEdit(
       const existing = event.attendees.find((a) => a.userId === member.userId);
       const note = member.note === undefined ? undefined : clean(member.note);
       const noteChanged = note !== undefined && note !== clean(existing?.commute);
-      if (!existing || existing.status !== AttendanceStatus.GOING || noteChanged) {
-        plan.members.push({ userId: member.userId, ...(note !== undefined ? { note } : {}) });
+      const joining = existing?.status !== AttendanceStatus.GOING;
+      if (member.carId) onCar(member.carId);
+      else if (
+        joining &&
+        !(note === undefined ? existing?.commute : note) &&
+        !event.cars?.some((car) => car.driverId === member.userId)
+      )
+        throw unrecorded(memberNames.get(member.userId) ?? "that member");
+      if (joining || noteChanged || member.carId) {
+        plan.members.push({
+          userId: member.userId,
+          ...(note !== undefined ? { note } : {}),
+          ...(member.carId ? { carId: member.carId } : {}),
+        });
       }
       if (noteChanged && note)
         noteChanges.push(`${memberNames.get(member.userId) ?? "member"}: ${note}`);
@@ -191,13 +212,17 @@ export function planEventEdit(
   }
 
   if (edit.guests !== undefined) {
-    const wanted = new Map<string, { name: string; note: string | null | undefined }>();
+    const wanted = new Map<
+      string,
+      { name: string; note: string | null | undefined; carId?: string }
+    >();
     for (const guest of edit.guests) {
       const key = nameKey(guest.name);
       if (key && !wanted.has(key)) {
         wanted.set(key, {
           name: guest.name.trim(),
           note: guest.note === undefined ? undefined : clean(guest.note),
+          carId: guest.carId,
         });
       }
     }
@@ -205,12 +230,22 @@ export function planEventEdit(
     plan.guestsToDrop = event.guests.filter((g) => !wanted.has(nameKey(g.name))).map((g) => g.id);
     for (const [key, guest] of wanted) {
       const existing = have.get(key);
+      const car = guest.carId ? { carId: guest.carId } : {};
+      if (guest.carId) onCar(guest.carId);
       if (!existing) {
-        plan.guestsToAdd.push({ name: guest.name, commute: guest.note ?? null });
+        if (!guest.carId && !guest.note) throw unrecorded(guest.name);
+        plan.guestsToAdd.push({ name: guest.name, commute: guest.note ?? null, ...car });
         if (guest.note) noteChanges.push(`${guest.name}: ${guest.note}`);
-      } else if (guest.note !== undefined && guest.note !== clean(existing.commute)) {
-        plan.guestsToUpdate.push({ id: existing.id, commute: guest.note });
-        if (guest.note) noteChanges.push(`${guest.name}: ${guest.note}`);
+        continue;
+      }
+      const noteChanged = guest.note !== undefined && guest.note !== clean(existing.commute);
+      if (noteChanged || guest.carId) {
+        plan.guestsToUpdate.push({
+          id: existing.id,
+          ...(noteChanged ? { commute: guest.note } : {}),
+          ...car,
+        });
+        if (noteChanged && guest.note) noteChanges.push(`${guest.name}: ${guest.note}`);
       }
     }
     if (plan.guestsToDrop.length + plan.guestsToAdd.length > 0) {
@@ -252,6 +287,13 @@ export async function applyEventEdit(
       create: { hangoutId, userId: member.userId, status: AttendanceStatus.GOING, ...commute },
       update: { status: AttendanceStatus.GOING, ...commute },
     });
+    if (member.carId) {
+      await tx.hangoutRider.upsert({
+        where: { hangoutId_userId: { hangoutId, userId: member.userId } },
+        create: { hangoutId, userId: member.userId, carId: member.carId },
+        update: { carId: member.carId },
+      });
+    }
   }
   if (plan.leaving.length > 0) {
     await tx.hangoutAttendee.updateMany({
@@ -263,7 +305,8 @@ export async function applyEventEdit(
     await tx.hangoutGuest.deleteMany({ where: { id: { in: plan.guestsToDrop } } });
   }
   for (const guest of plan.guestsToUpdate) {
-    await tx.hangoutGuest.update({ where: { id: guest.id }, data: { commute: guest.commute } });
+    const { id, ...data } = guest;
+    await tx.hangoutGuest.update({ where: { id }, data });
   }
   if (plan.guestsToAdd.length > 0) {
     await tx.hangoutGuest.createMany({
@@ -291,4 +334,5 @@ export const EVENT_SELECT = {
     },
   },
   guests: { select: { id: true, name: true, commute: true } },
+  cars: { select: { id: true, driverId: true } },
 } satisfies Prisma.HangoutSelect;

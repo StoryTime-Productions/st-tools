@@ -77,8 +77,8 @@ async function loadHub() {
     <div data-testid="shell">{children}</div>
   ));
 
-  vi.doMock("@/app/hub/hangouts/[hangoutId]/_components/edit-hangout-details", () => ({
-    EditHangoutDetails: () => null,
+  vi.doMock("@/app/hub/hangouts/[hangoutId]/_components/who-came-editor", () => ({
+    WhoCameEditor: () => <p>Edit who came</p>,
   }));
   vi.doMock("next/navigation", () => ({ redirect, notFound }));
   vi.doMock("@/lib/get-current-user", () => ({ getCurrentUser }));
@@ -94,9 +94,6 @@ async function loadHub() {
     ),
   }));
   vi.doMock("@/app/hub/_components/hangout-dialog", () => ({
-    HangoutDialog: ({ hangout }: { hangout?: { title: string } }) => (
-      <button type="button">{hangout ? `Edit ${hangout.title}` : "New hangout"}</button>
-    ),
     CancelHangoutButton: () => <button type="button">Cancel hangout</button>,
   }));
   vi.doMock("@/app/hub/projects/[projectId]/_components/project-cover-editor", () => ({
@@ -104,7 +101,12 @@ async function loadHub() {
       <div data-testid="cover-editor">{kind}</div>
     ),
   }));
-  vi.doMock("@/lib/prisma", () => ({ prisma: { tag: { findMany: tagFindMany } } }));
+  vi.doMock("@/lib/prisma", () => ({
+    prisma: { tag: { findMany: tagFindMany }, user: { findMany: vi.fn().mockResolvedValue([]) } },
+  }));
+  vi.doMock("@/app/hub/hangouts/[hangoutId]/_components/past-rides", () => ({
+    PastRides: () => <p>past rides</p>,
+  }));
   vi.doMock("@/components/layout/workspace-shell", () => ({ WorkspaceShell: workspaceShell }));
   vi.doMock("@/app/hub/_components/new-project-dialog", () => ({
     NewProjectDialog: () => <button type="button">New project</button>,
@@ -209,14 +211,22 @@ async function loadHub() {
     ),
   }));
   vi.doMock("@/app/hub/hangouts/[hangoutId]/_components/commute-map", () => ({
-    CommuteMap: ({ hasKey, data }: { hasKey: boolean; data: { markers: unknown[] } }) => (
+    CommuteMap: ({
+      hasKey,
+      data,
+      title,
+    }: {
+      hasKey: boolean;
+      data: { markers: unknown[] };
+      title: string;
+    }) => (
       <p data-testid="commute-map">
+        <span>{title}</span>
         {hasKey ? "key" : "no key"} {data.markers.length}
       </p>
     ),
   }));
   vi.doMock("@/app/hub/hangouts/[hangoutId]/_components/itinerary", () => ({
-    StopDialog: () => <button type="button">Add stop</button>,
     Itinerary: ({ stops, canEdit }: { stops: unknown[]; canEdit: boolean }) => (
       <p data-testid="itinerary">
         {stops.length} {canEdit ? "editable" : "read-only"}
@@ -484,12 +494,11 @@ describe("hub pages", () => {
 
     getCurrentUser.mockResolvedValue(admin);
     const admins = render(await HangoutPage(params()));
-    expect(screen.getByRole("button", { name: "Edit Beach day" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit details" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel hangout" })).toBeInTheDocument();
     expect(screen.getByTestId("hangout-cover")).toHaveTextContent("editable");
-    // Nothing under the Itinerary header until there are stops or the time is locked in.
-    expect(screen.getByRole("button", { name: "Add stop" })).toBeInTheDocument();
-    expect(screen.queryByTestId("itinerary")).not.toBeInTheDocument();
+    // an admin always gets the itinerary, which holds its own Add stop button
+    expect(screen.getByTestId("itinerary")).toHaveTextContent("0 editable");
     admins.unmount();
 
     hangouts.getHangoutDetail.mockResolvedValueOnce({
@@ -685,8 +694,9 @@ describe("hub pages", () => {
     });
     render(await HangoutPage(params()));
     expect(screen.getByTestId("commute-map")).toBeInTheDocument();
-    // over: the commute section lists who travelled, so there is no carpool editor
+    // over: an admin fills in rides with the past editor, not the planning card
     expect(screen.queryByTestId("carpools")).not.toBeInTheDocument();
+    expect(screen.getByText("past rides")).toBeInTheDocument();
   });
 
   it("shows who came once a hangout has ended, or when someone was brought along", async () => {
@@ -737,7 +747,7 @@ describe("hub pages", () => {
     const settling = render(await HangoutPage(params()));
     expect(screen.getByText("Settling up")).toBeInTheDocument();
     expect(screen.getByText("2 unpaid")).toBeInTheDocument();
-    expect(screen.getByTestId("itinerary")).toHaveTextContent("0 read-only");
+    expect(screen.getByTestId("itinerary")).toHaveTextContent("0 editable");
     expect(screen.queryByRole("button", { name: "Reopen availability" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel hangout" })).toBeInTheDocument();
     settling.unmount();

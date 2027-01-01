@@ -66,17 +66,23 @@ const focusable = (line: import("leaflet").Polyline, label: string) => {
 };
 
 export function CommuteMap({
-  data,
+  data: latest,
   hasKey,
   riders,
+  title = "Commute",
 }: {
   data: MapData;
   hasKey: boolean;
   /** Who travelled which way, shown under the map for the direction picked; replaces the legend. */
   riders?: { there: React.ReactNode; home: React.ReactNode };
+  /** The card's heading; the direction switch sits on its line, at the right. */
+  title?: string;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const dark = useTheme().resolvedTheme === "dark";
+  // every re-fetch of the page hands over a new object; redraw only when what it says has changed
+  const [data, setData] = useState(latest);
+  if (JSON.stringify(latest) !== JSON.stringify(data)) setData(latest);
   const [phase, setPhase] = useState<Phase>("there");
   // whose line is picked out; null draws everyone's
   const [only, setOnly] = useState<string | null>(null);
@@ -106,15 +112,6 @@ export function CommuteMap({
   const transitLegible = [
     ...new Map(data.transit.filter((r) => r.legs.length > 0).map((r) => [r.userId, r])).values(),
   ];
-  // the caption only mentions rings when this view draws one
-  const ringed = data.cars.some(
-    (car) =>
-      (!shown || shown === car.id) &&
-      car.lines.some(
-        (line, i) =>
-          (car.trips[i] === "back" ? "home" : "there") === active && !atStop(data.markers, line[0])
-      )
-  );
   const showTransitCredit = transitNow.some((rider) => rider.legs.some((leg) => !leg.walk));
 
   useEffect(() => {
@@ -348,26 +345,44 @@ export function CommuteMap({
   }, [data, hasKey, dark, active, shown, recorded]);
 
   const noKey = <p className="text-muted-foreground text-sm">The map isn&apos;t set up yet.</p>;
+  const heading = <h2 className="text-base leading-none font-semibold">{title}</h2>;
   if (!hasKey && !riders) {
-    return <p className="text-muted-foreground text-sm">The map isn&apos;t set up yet.</p>;
+    return (
+      <div className="space-y-3">
+        {heading}
+        {noKey}
+      </div>
+    );
   }
 
   return (
     <div className="space-y-3">
-      <div role="group" aria-label="Map phase" className="flex flex-wrap gap-2">
-        {PHASES.filter(({ id }) => id !== "between" || data.between).map(({ id, label }) => (
-          <Button
-            key={id}
-            type="button"
-            size="sm"
-            className="max-sm:h-11"
-            variant={active === id ? "default" : "outline"}
-            aria-pressed={active === id}
-            onClick={() => setPhase(id)}
-          >
-            {label}
-          </Button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {heading}
+        <div
+          role="group"
+          aria-label="Map phase"
+          className="ml-auto flex flex-wrap justify-end gap-2"
+        >
+          {PHASES.filter(({ id }) => id !== "between" || data.between).map(({ id, label }) => (
+            <Button
+              key={id}
+              type="button"
+              size="sm"
+              className="max-sm:h-11"
+              variant={active === id ? "default" : "outline"}
+              aria-pressed={active === id}
+              aria-label={label}
+              onClick={() => setPhase(id)}
+            >
+              {/* short words below sm keep the toggle on the heading's line */}
+              <span className="sm:hidden">
+                {label.replace("Getting ", "").replace(/^./, (first) => first.toUpperCase())}
+              </span>
+              <span className="max-sm:hidden">{label}</span>
+            </Button>
+          ))}
+        </div>
       </div>
       {people.length > 0 ? (
         <div role="group" aria-label="Whose line to show" className="flex flex-wrap gap-2">
@@ -445,14 +460,6 @@ export function CommuteMap({
             </li>
           ))}
         </ul>
-      ) : null}
-      {data.cars.some((car) => !car.dashed && car.lines.length > 0) ||
-      transitNow.some((rider) => rider.legs.some((leg) => !leg.walk)) ||
-      (data.between && !data.between.dashed) ? (
-        <p className="text-muted-foreground text-xs">
-          Arrows show the direction of travel.
-          {ringed && " A ring marks where a car starts."}
-        </p>
       ) : null}
       {active === "between" && data.between && !data.between.dashed ? (
         <ul className="text-sm">

@@ -13,16 +13,19 @@ import { CostDialog, Costs } from "@/app/hub/hangouts/[hangoutId]/_components/co
 import { WhoCameList } from "@/app/hub/hangouts/[hangoutId]/_components/who-came";
 import { CommuteMap } from "@/app/hub/hangouts/[hangoutId]/_components/commute-map";
 import { CommuteRiders } from "@/app/hub/hangouts/[hangoutId]/_components/commute-riders";
-import { EditHangoutDetails } from "@/app/hub/hangouts/[hangoutId]/_components/edit-hangout-details";
+import { PastRides } from "@/app/hub/hangouts/[hangoutId]/_components/past-rides";
+import { prisma } from "@/lib/prisma";
+import { HangoutHeader } from "@/app/hub/hangouts/[hangoutId]/_components/hangout-header";
+import { WhoCameEditor } from "@/app/hub/hangouts/[hangoutId]/_components/who-came-editor";
 import { HangoutCover } from "@/app/hub/hangouts/[hangoutId]/_components/hangout-cover";
-import { Itinerary, StopDialog } from "@/app/hub/hangouts/[hangoutId]/_components/itinerary";
+import { Itinerary } from "@/app/hub/hangouts/[hangoutId]/_components/itinerary";
 import {
   LockedIn,
   RankedSlots,
   ReopenAvailability,
 } from "@/app/hub/hangouts/[hangoutId]/_components/lock-in";
 import { LiveRefresh } from "@/app/hub/hangouts/[hangoutId]/_components/live-refresh";
-import { CancelHangoutButton, HangoutDialog } from "@/app/hub/_components/hangout-dialog";
+import { CancelHangoutButton } from "@/app/hub/_components/hangout-dialog";
 import { hourLabel, todayKey, torontoInputValue } from "@/lib/calendar";
 import { rankRuns } from "@/lib/availability";
 import { BucketLink } from "@/app/hub/hangouts/[hangoutId]/_components/bucket-link";
@@ -49,6 +52,8 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
   const bucketItem = await getBucketItemForHangout(hangout.id);
   const canEdit =
     user.role === "ADMIN" && hangout.phase !== "CANCELLED" && hangout.phase !== "DONE";
+  // the itinerary stays correctable after the event
+  const canEditStops = user.role === "ADMIN" && hangout.phase !== "CANCELLED";
   const collecting = hangout.status === "COLLECTING";
   const hasDates = hangout.availabilityDates.length > 0;
   const responses = hasDates ? await getAvailabilityResponses(hangout.id) : [];
@@ -124,7 +129,7 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
       ) : null}
     </p>
   );
-  const showItinerary = canEdit || hangout.stops.length > 0;
+  const showItinerary = canEditStops || hangout.stops.length > 0;
   // An ended event with no located stop and no rides (a backfilled one) has no map or carpools to show.
   const showMapAndRides =
     hangout.stops.some((stop) => stop.lat !== null && stop.lon !== null) ||
@@ -132,21 +137,34 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
     hangout.transit.length > 0;
   const came = whoCame(hangout);
   // Shown once the hangout is over, or whenever someone was brought along.
-  const showCame = came.members.length > 0 && (ended || hangout.guests.length > 0);
+  // who came on a finished event is an admin's to correct
+  const cameItem = editable?.status === "DONE" ? editable : null;
+  const showCame =
+    cameItem !== null || (came.members.length > 0 && (ended || hangout.guests.length > 0));
   // Once it is over, the commute section is the record of who travelled how, and carpools go.
   const showCommute =
     showMapAndRides ||
     !ended ||
     hangout.attendees.some((attendee) => attendee.commute) ||
     hangout.guests.some((guest) => guest.commute);
-  const showCarpools = !ended;
+  // after the event an admin still records who rode with whom
+  const showCarpools = !ended || user.role === "ADMIN";
+  const riders =
+    ended && showCarpools
+      ? await prisma.user.findMany({
+          where: { id: { in: goingIds } },
+          select: { id: true, homeAddress: true },
+        })
+      : [];
   const jumps = [
     ended && showCosts ? ["#costs", "Costs"] : null,
     collecting || hasDates ? ["#availability", "Availability"] : null,
     showItinerary ? ["#itinerary", "Itinerary"] : null,
     showCame ? ["#who-came", "Who came"] : null,
     hangout.status === "SCHEDULED" && showCommute ? ["#commute", "Commute"] : null,
-    hangout.status === "SCHEDULED" && showCarpools ? ["#carpools", "Carpools"] : null,
+    hangout.status === "SCHEDULED" && showCarpools
+      ? ["#carpools", ended ? "Getting there and back" : "Carpools"]
+      : null,
     !ended && showCosts ? ["#costs", "Costs"] : null,
   ].filter((jump): jump is string[] => jump !== null);
 
@@ -194,8 +212,14 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
         Touching Grass
       </Link>
 
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="flex items-start gap-4">
+      <HangoutHeader
+        hangoutId={hangout.id}
+        title={hangout.title}
+        description={hangout.description}
+        startSlot={startSlot}
+        item={editable}
+        canEdit={canEdit || editable !== null}
+        cover={
           <HangoutCover
             id={hangout.id}
             title={hangout.title}
@@ -203,8 +227,9 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
             // the cover stays an admin's to change after the hangout is over
             canEdit={user.role === "ADMIN" && hangout.phase !== "CANCELLED"}
           />
-          <div className="space-y-2">
-            <h2 className="text-2xl font-semibold tracking-tight">{hangout.title}</h2>
+        }
+        badges={
+          <>
             <div className="flex flex-wrap gap-2">
               <Badge variant={hangout.status === "CANCELLED" ? "outline" : "secondary"}>
                 {HANGOUT_STATUS_LABEL[hangout.phase]}
@@ -220,29 +245,12 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
                 Idea by {hangout.proposerName} in Discord
               </p>
             ) : null}
-          </div>
-        </div>
-
-        {canEdit ? (
-          <div className="flex flex-wrap gap-2">
-            {editable ? (
-              <EditHangoutDetails item={editable} members={members} />
-            ) : (
-              <HangoutDialog hangout={hangout} />
-            )}
-            <CancelHangoutButton hangoutId={hangout.id} title={hangout.title} />
-          </div>
-        ) : null}
-        {!canEdit && editable ? (
-          <div className="flex flex-wrap gap-2">
-            <EditHangoutDetails item={editable} members={members} />
-          </div>
-        ) : null}
-      </div>
-
-      {hangout.description ? (
-        <p className="max-w-3xl text-sm leading-6 whitespace-pre-line">{hangout.description}</p>
-      ) : null}
+          </>
+        }
+        actions={
+          canEdit ? <CancelHangoutButton hangoutId={hangout.id} title={hangout.title} /> : null
+        }
+      />
 
       {hangout.phase === "CANCELLED" ? (
         <p role="status" className="bg-muted/40 rounded-2xl border px-4 py-3 text-sm">
@@ -385,15 +393,14 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
         <Card id="itinerary" className="border-border/70 bg-background/85 rounded-3xl shadow-none">
           <CardHeader className="flex flex-row items-center justify-between gap-2">
             <CardTitle className="text-base">Itinerary</CardTitle>
-            {canEdit && !ended ? <StopDialog hangoutId={hangout.id} costs={hangout.costs} /> : null}
           </CardHeader>
-          {hangout.stops.length > 0 || scheduled ? (
+          {hangout.stops.length > 0 || scheduled || canEditStops ? (
             <CardContent>
               <Itinerary
                 hangoutId={hangout.id}
                 startSlot={hangout.startSlot}
                 stops={hangout.stops}
-                canEdit={canEdit && !ended}
+                canEdit={canEditStops}
                 weather={weather}
                 costs={hangout.costs}
               />
@@ -410,20 +417,48 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <WhoCameList data={came} />
+            {cameItem ? (
+              <WhoCameEditor
+                cars={hangout.cars.map((car) => ({ id: car.id, driver: car.driver.name }))}
+                recorded={[
+                  ...hangout.cars.flatMap((car) => [
+                    car.driver.userId,
+                    ...[...car.pickups, ...car.dropoffs, ...(car.riders ?? [])].map(
+                      (rider) => rider.userId
+                    ),
+                  ]),
+                  ...hangout.transit.map((row) => row.userId),
+                  ...hangout.attendees.flatMap((one) => (one.commute ? [one.userId] : [])),
+                  // guests are matched by name in this editor; their rides carry their guest id
+                  ...hangout.guests.flatMap((guest) =>
+                    guest.commute ||
+                    guest.carId ||
+                    hangout.transit.some((row) => row.userId === guest.id) ||
+                    hangout.cars.some((car) =>
+                      [car.driver, ...car.pickups, ...car.dropoffs].some(
+                        (rider) => rider.userId === guest.id
+                      )
+                    )
+                      ? [guest.name]
+                      : []
+                  ),
+                ]}
+                data={came}
+                item={cameItem}
+                members={members}
+              />
+            ) : (
+              <WhoCameList data={came} />
+            )}
           </CardContent>
         </Card>
       ) : null}
 
       {hangout.status === "SCHEDULED" && showCommute ? (
         <Card id="commute" className="border-border/70 bg-background/85 rounded-3xl shadow-none">
-          <CardHeader>
-            <CardTitle role="heading" aria-level={2} className="text-base">
-              {ended ? "Commute" : "Commute map"}
-            </CardTitle>
-          </CardHeader>
           <CardContent>
             <CommuteMap
+              title={ended ? "Commute" : "Commute map"}
               riders={
                 ended
                   ? {
@@ -452,30 +487,76 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
       {hangout.status === "SCHEDULED" && showCarpools ? (
         <Card id="carpools" className="border-border/70 bg-background/85 rounded-3xl shadow-none">
           <CardHeader className="flex flex-row items-center justify-between gap-2">
-            <CardTitle className="text-base">Carpools</CardTitle>
-            {user.role === "ADMIN" && hangout.cars.length > 0 ? (
+            <CardTitle className="text-base">
+              {ended ? "How everyone got there and back" : "Carpools"}
+            </CardTitle>
+            {!ended && user.role === "ADMIN" && hangout.cars.length > 0 ? (
               <RecomputeRoutes hangoutId={hangout.id} />
             ) : null}
           </CardHeader>
           <CardContent>
-            <Carpools
-              hangoutId={hangout.id}
-              cars={hangout.cars}
-              attendees={hangout.attendees}
-              transit={hangout.transit}
-              weather={{ warnings, checked: weather.length > 0 }}
-              stops={hangout.stops.flatMap((stop) =>
-                stop.address ? [{ id: stop.id, title: stop.title, address: stop.address }] : []
-              )}
-              viewer={{
-                id: user.id,
-                isAdmin: user.role === "ADMIN",
-                going: hangout.attendees.some(
-                  (attendee) => attendee.userId === user.id && attendee.status === "GOING"
-                ),
-                homeAddress: user.homeAddress,
-              }}
-            />
+            {ended ? (
+              <PastRides
+                aboard={Object.fromEntries(
+                  hangout.cars.map((car) => {
+                    const listed = new Set(
+                      [...car.pickups, ...car.dropoffs].map((rider) => rider.userId)
+                    );
+                    return [
+                      car.id,
+                      [
+                        ...(car.riders ?? [])
+                          .filter((rider) => !listed.has(rider.userId))
+                          .map((rider) => rider.name),
+                        ...hangout.guests
+                          .filter((guest) => guest.carId === car.id && !listed.has(guest.id))
+                          .map((guest) => guest.name),
+                      ],
+                    ];
+                  })
+                )}
+                hangoutId={hangout.id}
+                cars={hangout.cars}
+                attendees={hangout.attendees}
+                transit={hangout.transit}
+                weather={{ warnings, checked: weather.length > 0 }}
+                stops={hangout.stops.flatMap((stop) =>
+                  stop.address ? [{ id: stop.id, title: stop.title, address: stop.address }] : []
+                )}
+                people={hangout.attendees.flatMap((attendee) =>
+                  attendee.status === "GOING"
+                    ? [
+                        {
+                          userId: attendee.userId,
+                          name: attendee.name,
+                          homeAddress:
+                            riders.find((rider) => rider.id === attendee.userId)?.homeAddress ??
+                            null,
+                        },
+                      ]
+                    : []
+                )}
+              />
+            ) : (
+              <Carpools
+                hangoutId={hangout.id}
+                cars={hangout.cars}
+                attendees={hangout.attendees}
+                transit={hangout.transit}
+                weather={{ warnings, checked: weather.length > 0 }}
+                stops={hangout.stops.flatMap((stop) =>
+                  stop.address ? [{ id: stop.id, title: stop.title, address: stop.address }] : []
+                )}
+                viewer={{
+                  id: user.id,
+                  isAdmin: user.role === "ADMIN",
+                  going: hangout.attendees.some(
+                    (attendee) => attendee.userId === user.id && attendee.status === "GOING"
+                  ),
+                  homeAddress: user.homeAddress,
+                }}
+              />
+            )}
           </CardContent>
         </Card>
       ) : null}

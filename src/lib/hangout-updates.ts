@@ -1,11 +1,16 @@
+import { actingAs } from "@/lib/api-actor";
 import { torontoToUtc } from "@/lib/calendar";
 import { postToChannel } from "@/lib/discord";
 import { cancelMessage, lockInMessage, type ChangeArea, truncate } from "@/lib/discord-messages";
 import { siteUrl } from "@/lib/hangout-discord";
 import { logBotPost } from "@/lib/hangout-events";
+import { hasEnded } from "@/lib/hangouts";
 import { prisma } from "@/lib/prisma";
 
 const LINE_PART_MAX = 80;
+
+/** Fixing up a finished event through a token is not news: nothing goes to its thread. */
+const quiet = async (hangoutId: string) => Boolean(actingAs()) && (await hasEnded(hangoutId));
 
 export const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
@@ -17,6 +22,7 @@ export async function queueUpdate(
   after: string
 ) {
   try {
+    if (await quiet(hangoutId)) return;
     await prisma.hangoutPendingUpdate.create({
       data: {
         hangoutId,
@@ -47,6 +53,7 @@ async function threadOf(hangoutId: string) {
 /** M3: the grey "Cancelled" embed goes out immediately (no debounce). Best effort. */
 export async function announceCancel(hangoutId: string) {
   try {
+    if (await quiet(hangoutId)) return;
     const hangout = await threadOf(hangoutId);
     if (!hangout?.discordThreadId) return;
     const sent = await postToChannel(
@@ -69,6 +76,7 @@ export async function announceCancel(hangoutId: string) {
 /** M3: the "Locked in" embed (When, Going, Maybe, cover) goes out immediately. Best effort. */
 export async function announceLockIn(hangoutId: string) {
   try {
+    if (await quiet(hangoutId)) return;
     const hangout = await threadOf(hangoutId);
     if (!hangout?.discordThreadId || !hangout.startSlot) return;
     const startsAt = torontoToUtc(

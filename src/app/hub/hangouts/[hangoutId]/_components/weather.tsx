@@ -14,7 +14,7 @@ export function WeatherChip({ weather }: { weather: StopWeather }) {
   }
   const { label, Icon } = describeWeather(weather.code);
   return (
-    <p className="flex flex-wrap items-center gap-x-2 text-xs">
+    <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs">
       <Icon className="size-4" aria-hidden="true" />
       <span>
         {label}, {weather.temperature}°C · {weather.chance}% precipitation

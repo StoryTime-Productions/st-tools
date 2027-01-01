@@ -11,7 +11,11 @@ const going = (detail: Pick<Detail, "attendees">) =>
 /** Everyone who was there, by name only; how they travelled is in the commute section. */
 export function whoCame(detail: Pick<Detail, "attendees" | "guests">) {
   return {
-    members: going(detail).map((a) => ({ id: a.userId, name: shortName(a.name) })),
+    members: going(detail).map((a) => ({
+      id: a.userId,
+      name: shortName(a.name),
+      ...(a.avatarUrl ? { avatarUrl: a.avatarUrl } : {}),
+    })),
     guests: detail.guests.map((guest) => ({ id: guest.id, name: guest.name })),
   };
 }

@@ -1,5 +1,6 @@
 "use server";
 
+import { moveHangout } from "@/lib/hangout-time";
 import { revalidatePath } from "next/cache";
 import { revalidateHangoutPage } from "@/lib/hangout-live";
 import { z } from "zod";
@@ -16,7 +17,7 @@ import { syncEventFolderName } from "@/lib/hangout-done";
 import { EVENT_SELECT, EventEditError } from "@/lib/past-event";
 import { announceCancel, announceLockIn, queueUpdate } from "@/lib/hangout-updates";
 import { logAvailabilitySave, logHangoutEvent } from "@/lib/hangout-events";
-import { hangoutEnded } from "@/lib/hangouts";
+import { hangoutEnded, hasEnded } from "@/lib/hangouts";
 import { prisma } from "@/lib/prisma";
 import { recomputeRoutes } from "@/lib/routes";
 import { locateAddress } from "@/lib/tomtom";
@@ -557,6 +558,37 @@ async function stopCost(hangoutId: string, values: z.output<typeof stopSchema>) 
 const EDITABLE = { not: HangoutStatus.CANCELLED };
 const STOP_NOT_FOUND = "Stop not found or hangout cancelled";
 
+/** An admin corrects when a locked-in hangout is or was. Quiet: nothing goes to Discord. */
+export async function setHangoutTimeAction(
+  hangoutId: string,
+  slot: string
+): Promise<HangoutActionResult> {
+  const admin = await requireAdmin();
+  if (!admin) return { error: FORBIDDEN };
+  if (!z.string().uuid().safeParse(hangoutId).success) return { error: NOT_FOUND };
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(slot) || Number.isNaN(Date.parse(slot)))
+    return { error: "Pick a date and a time" };
+  const hangout = await prisma.hangout.findFirst({
+    where: { id: hangoutId, status: HangoutStatus.SCHEDULED },
+    select: { startSlot: true },
+  });
+  if (!hangout) return { error: "Lock in a time first" };
+
+  await moveHangout(hangoutId, slot);
+  await logHangoutEvent({
+    hangoutId,
+    actorId: admin.id,
+    kind: "details.edited",
+    summary: `{actor} moved it to ${slot}`,
+    before: { startSlot: hangout.startSlot },
+    after: { startSlot: slot },
+  });
+  await syncEventFolderName(hangoutId);
+  await recomputeRoutes(hangoutId, { past: await hasEnded(hangoutId) });
+  revalidateHangout(hangoutId);
+  return { success: true };
+}
+
 export async function addStopAction(
   hangoutId: string,
   values: StopValues
@@ -573,7 +605,8 @@ export async function addStopAction(
     select: { stops: { select: { position: true }, orderBy: { position: "desc" }, take: 1 } },
   });
   if (!hangout) return { error: "Hangout not found or cancelled" };
-  if (await hangoutEnded(hangoutId)) return { error: ENDED };
+  // an admin may correct the itinerary afterwards: nothing is posted, and it routes as a past event
+  const over = await hasEnded(hangoutId);
 
   const place = await locateAddress(parsed.data.address);
   if (place && "error" in place) return { error: place.error! };
@@ -595,9 +628,10 @@ export async function addStopAction(
     summary: `{actor} added the stop ${parsed.data.title}`,
     after: { title: parsed.data.title, address: parsed.data.address, type: parsed.data.type },
   });
-  await queueUpdate(hangoutId, "Itinerary", "—", `Added ${parsed.data.title}`);
+  if (!over) await queueUpdate(hangoutId, "Itinerary", "—", `Added ${parsed.data.title}`);
 
-  await recomputeRoutes(hangoutId);
+  if (over) await syncEventFolderName(hangoutId);
+  await recomputeRoutes(hangoutId, { past: over });
   revalidateHangout(hangoutId);
   return { success: true };
 }
@@ -606,7 +640,7 @@ async function findEditableStop(stopId: string) {
   if (!z.string().uuid().safeParse(stopId).success) return null;
   return prisma.hangoutStop.findFirst({
     where: { id: stopId, hangout: { status: EDITABLE } },
-    select: { id: true, hangoutId: true, position: true, address: true, title: true },
+    select: { id: true, hangoutId: true, position: true, address: true, lat: true, title: true },
   });
 }
 
@@ -622,9 +656,13 @@ export async function updateStopAction(
 
   const stop = await findEditableStop(stopId);
   if (!stop) return { error: STOP_NOT_FOUND };
-  if (await hangoutEnded(stop.hangoutId)) return { error: ENDED };
+  const over = await hasEnded(stop.hangoutId);
 
-  const place = await locateAddress(parsed.data.address, stop.address);
+  const place = await locateAddress(
+    parsed.data.address,
+    // one saved before it could be placed is looked up again
+    stop.lat === null ? null : stop.address
+  );
   if (place && "error" in place) return { error: place.error! };
 
   const cost = await stopCost(stop.hangoutId, parsed.data);
@@ -639,14 +677,16 @@ export async function updateStopAction(
     before: { title: stop.title, address: stop.address },
     after: { title: parsed.data.title, address: parsed.data.address },
   });
-  await queueUpdate(
-    stop.hangoutId,
-    "Itinerary",
-    stop.title,
-    parsed.data.title === stop.title ? "details changed" : parsed.data.title
-  );
+  if (!over)
+    await queueUpdate(
+      stop.hangoutId,
+      "Itinerary",
+      stop.title,
+      parsed.data.title === stop.title ? "details changed" : parsed.data.title
+    );
 
-  await recomputeRoutes(stop.hangoutId);
+  if (over) await syncEventFolderName(stop.hangoutId);
+  await recomputeRoutes(stop.hangoutId, { past: over });
   revalidateHangout(stop.hangoutId);
   return { success: true };
 }
@@ -657,7 +697,7 @@ export async function deleteStopAction(stopId: string): Promise<HangoutActionRes
 
   const stop = await findEditableStop(stopId);
   if (!stop) return { error: STOP_NOT_FOUND };
-  if (await hangoutEnded(stop.hangoutId)) return { error: ENDED };
+  const over = await hasEnded(stop.hangoutId);
 
   await prisma.hangoutStop.delete({ where: { id: stop.id } });
   await logHangoutEvent({
@@ -667,9 +707,10 @@ export async function deleteStopAction(stopId: string): Promise<HangoutActionRes
     summary: `{actor} removed the stop ${stop.title}`,
     before: { title: stop.title, address: stop.address },
   });
-  await queueUpdate(stop.hangoutId, "Itinerary", stop.title, "removed");
+  if (!over) await queueUpdate(stop.hangoutId, "Itinerary", stop.title, "removed");
 
-  await recomputeRoutes(stop.hangoutId);
+  if (over) await syncEventFolderName(stop.hangoutId);
+  await recomputeRoutes(stop.hangoutId, { past: over });
   revalidateHangout(stop.hangoutId);
   return { success: true };
 }
@@ -683,7 +724,7 @@ export async function moveStopAction(
 
   const stop = await findEditableStop(stopId);
   if (!stop) return { error: STOP_NOT_FOUND };
-  if (await hangoutEnded(stop.hangoutId)) return { error: ENDED };
+  const over = await hasEnded(stop.hangoutId);
 
   const neighbour = await prisma.hangoutStop.findFirst({
     where: {
@@ -705,14 +746,16 @@ export async function moveStopAction(
     kind: "plan.stop-moved",
     summary: `{actor} moved ${stop.title} ${direction < 0 ? "up" : "down"}`,
   });
-  await queueUpdate(
-    stop.hangoutId,
-    "Itinerary",
-    stop.title,
-    direction < 0 ? "moved up" : "moved down"
-  );
+  if (!over)
+    await queueUpdate(
+      stop.hangoutId,
+      "Itinerary",
+      stop.title,
+      direction < 0 ? "moved up" : "moved down"
+    );
 
-  await recomputeRoutes(stop.hangoutId);
+  if (over) await syncEventFolderName(stop.hangoutId);
+  await recomputeRoutes(stop.hangoutId, { past: over });
   revalidateHangout(stop.hangoutId);
   return { success: true };
 }

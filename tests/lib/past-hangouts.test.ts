@@ -68,7 +68,9 @@ async function load() {
   vi.doMock("@/lib/hangout-events", () => ({ logHangoutEvent }));
   const loadStops = vi.fn().mockResolvedValue([]);
   const buildCommute = vi.fn();
-  const locateAddress = vi.fn().mockResolvedValue(null);
+  const locateAddress = vi.fn(async (address: string | null) =>
+    address === "1 Main St" ? { address, lat: 45.5, lon: -73.6 } : null
+  );
   vi.doMock("@/lib/transit-resolve", () => ({ loadStops, buildCommute }));
   vi.doMock("@/lib/tomtom", () => ({ locateAddress }));
   return {
@@ -128,13 +130,21 @@ describe("pastHangoutSchema", () => {
 describe("planPeople", () => {
   beforeEach(() => vi.useFakeTimers());
 
-  it("takes no commute note for a guest: they only matter as a passenger", async () => {
+  it("refuses anyone whose travel is not recorded", async () => {
     const mod = await load();
-    const refused = mod.pastHangoutSchema.safeParse({
+    const input = mod.pastHangoutSchema.parse({
       ...base,
-      guests: [{ name: "Guest One", plusOneOf: "Sam Member", commute: "Took the bus" }],
+      attendees: [{ person: "Alex Admin" }, { person: "Jo Park" }],
+      cars: [],
+      guests: [{ name: "Guest One" }, { name: "Guest Two", commute: "Took the bus" }],
+      costs: [],
     });
-    expect(refused.success).toBe(false);
+    const problems = mod.planPeople(input, members.slice(0, 3));
+    expect(problems).toEqual([
+      expect.objectContaining({ path: "attendees[0]" }),
+      expect.objectContaining({ path: "attendees[1]" }),
+      expect.objectContaining({ path: "guests[0]" }),
+    ]);
   });
 
   it("resolves members by name, email or discord id, and keeps guests apart", async () => {
@@ -142,7 +152,7 @@ describe("planPeople", () => {
 
     const plan = mod.planPeople(
       parse(mod, {
-        attendees: [{ person: "111111111111111111" }, { person: "S@X.test" }],
+        attendees: [{ person: "111111111111111111" }, { person: "S@X.test", commute: "Walked" }],
         guests: [{ name: "Guest One", plusOneOf: "Sam Member", rodeWith: "Alex Admin" }],
         cars: [{ driver: "Alex Admin", riders: [] }],
         costs: [{ title: "Lanes", amountCents: 100, paidBy: "Alex Admin" }],
@@ -276,6 +286,7 @@ describe("createPastHangout", () => {
         name: "Guest One",
         plusOneOfId: "u-member",
         carId: "car1",
+        commute: null,
       },
     ]);
     const cost = mod.tx.hangoutCost.create.mock.calls[0][0].data;
@@ -670,5 +681,23 @@ describe("commutes", () => {
       expect(mod.tx.hangoutTransit.createMany).toHaveBeenCalledOnce();
       expect(result).toMatchObject({ ok: true, commutes: [{ minutes: 25 }] });
     });
+  });
+});
+
+describe("an address the map can't place", () => {
+  beforeEach(() => vi.useFakeTimers());
+
+  it("is refused on create and on replace, and nothing is written", async () => {
+    const mod = await load();
+    mod.locateAddress.mockResolvedValue(null);
+    const problem = expect.objectContaining({
+      ok: false,
+      status: 422,
+      problems: [{ path: "stops[1].address", message: `Couldn't find "1 Main St" on the map` }],
+    });
+
+    await expect(mod.createPastHangout(caller, parse(mod))).resolves.toEqual(problem);
+    await expect(mod.replacePastHangout(caller, "h1", parse(mod))).resolves.toEqual(problem);
+    expect(mod.prisma.$transaction).not.toHaveBeenCalled();
   });
 });

@@ -87,6 +87,8 @@ export const pastHangoutSchema = z
             plusOneOf: person.optional(),
             /** The driver of the car they rode in; that driver must be in `cars`. */
             rodeWith: person.optional(),
+            /** How they got there and back, when they were in no listed car. */
+            commute: text(300).optional(),
           })
           .strict()
       )
@@ -173,6 +175,7 @@ interface Plan {
     name: string;
     plusOneOfId: string | null;
     rodeWithId: string | null;
+    commute: string | null;
   }[];
   cars: { driverId: string; seats: number; startAddress: string | null; riderIds: string[] }[];
   costs: { title: string; amountCents: number; collectorId: string; participantIds: string[] }[];
@@ -262,7 +265,7 @@ export function planPeople(input: PastHangoutInput, members: Member[]): Plan | P
         });
       }
     }
-    return { name: guest.name, plusOneOfId, rodeWithId };
+    return { name: guest.name, plusOneOfId, rodeWithId, commute: guest.commute ?? null };
   });
 
   const costs = input.costs.map((cost, index) => {
@@ -298,6 +301,32 @@ export function planPeople(input: PastHangoutInput, members: Member[]): Plan | P
     return [{ userId, index }];
   });
 
+  // everyone who came needs their travel recorded: a car, a commute or a note. Asked only once the
+  // rest is right, so a mistyped name is not reported twice.
+  if (!problems.length) {
+    const travelled = new Set([
+      ...driverIds,
+      ...riding,
+      ...commutes.map((commute) => commute.userId),
+    ]);
+    attendees.forEach((attendee, index) => {
+      if (!attendee.commute && !travelled.has(attendee.userId)) {
+        problems.push({
+          path: `attendees[${index}]`,
+          message: "Say how they got there: a car, a commute or a commute note",
+        });
+      }
+    });
+    guests.forEach((guest, index) => {
+      if (!guest.commute && !input.guests[index].rodeWith) {
+        problems.push({
+          path: `guests[${index}]`,
+          message: "Say how they got there: rodeWith or a commute note",
+        });
+      }
+    });
+  }
+
   if (problems.length) return problems;
   return {
     attendees,
@@ -326,6 +355,20 @@ async function locate(input: PastHangoutInput): Promise<Located> {
     stops: await Promise.all(input.stops.map((stop) => point(stop.address))),
     cars: await Promise.all(input.cars.map((car) => point(car.startAddress))),
   };
+}
+
+/** One problem per stop or car address the map can't place: none of them may be saved. */
+function unplaced(input: PastHangoutInput, located: Located): Problem[] {
+  const check = (address: string | undefined, at: Point, path: string) =>
+    address && at.lat === null ? [{ path, message: `Couldn't find "${address}" on the map` }] : [];
+  return [
+    ...input.stops.flatMap((stop, i) =>
+      check(stop.address, located.stops[i], `stops[${i}].address`)
+    ),
+    ...input.cars.flatMap((car, i) =>
+      check(car.startAddress, located.cars[i], `cars[${i}].startAddress`)
+    ),
+  ];
 }
 
 /** Draws the drives and opens the Discord thread. Best effort: the hangout is already saved. */
@@ -396,6 +439,7 @@ async function writeChildren(
         name: guest.name,
         plusOneOfId: guest.plusOneOfId,
         carId: guest.rodeWithId ? (carByDriver.get(guest.rodeWithId) ?? null) : null,
+        commute: guest.commute,
       })),
     });
   }
@@ -667,6 +711,8 @@ export async function createPastHangout(
 
   const item = itemFields(input, loaded.withWho);
   const located = await locate(input);
+  const lost = unplaced(input, located);
+  if (lost.length) return invalid(lost);
   const id = await prisma.$transaction(async (tx) => {
     const created = await tx.bucketItem.create({
       data: { ...item, status: "DONE", suggestedById: caller.userId },
@@ -734,6 +780,8 @@ export async function replacePastHangout(
 
   const item = itemFields(input, loaded.withWho);
   const located = await locate(input);
+  const lost = unplaced(input, located);
+  if (lost.length) return invalid(lost);
   await prisma.$transaction(async (tx) => {
     await tx.hangoutStop.deleteMany({ where: { hangoutId: id } });
     await tx.hangoutAttendee.deleteMany({ where: { hangoutId: id } });
