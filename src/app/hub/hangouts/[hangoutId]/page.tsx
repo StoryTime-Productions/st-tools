@@ -517,25 +517,57 @@ export default async function HangoutPage({ params }: { params: Promise<{ hangou
                 )}
                 hangoutId={hangout.id}
                 cars={hangout.cars}
-                attendees={hangout.attendees}
+                // guests can drive, ride and take transit too, so they are offered alongside members
+                attendees={[
+                  ...hangout.attendees,
+                  ...hangout.guests.map((guest) => {
+                    const rides = (direction: "PICKUP" | "DROPOFF") =>
+                      Boolean(guest.carId) ||
+                      hangout.transit.some(
+                        (row) => row.userId === guest.id && row.direction === direction
+                      ) ||
+                      hangout.cars.some(
+                        (car) =>
+                          car.driver.userId === guest.id ||
+                          (direction === "PICKUP" ? car.pickups : car.dropoffs).some(
+                            (rider) => rider.userId === guest.id
+                          )
+                      );
+                    return {
+                      userId: guest.id,
+                      name: guest.name,
+                      status: "GOING" as const,
+                      commute: guest.commute,
+                      needsRide: { pickup: !rides("PICKUP"), dropoff: !rides("DROPOFF") },
+                    };
+                  }),
+                ]}
                 transit={hangout.transit}
                 weather={{ warnings, checked: weather.length > 0 }}
                 stops={hangout.stops.flatMap((stop) =>
                   stop.address ? [{ id: stop.id, title: stop.title, address: stop.address }] : []
                 )}
-                people={hangout.attendees.flatMap((attendee) =>
-                  attendee.status === "GOING"
-                    ? [
-                        {
-                          userId: attendee.userId,
-                          name: attendee.name,
-                          homeAddress:
-                            riders.find((rider) => rider.id === attendee.userId)?.homeAddress ??
-                            null,
-                        },
-                      ]
-                    : []
-                )}
+                people={hangout.attendees
+                  .flatMap((attendee) =>
+                    attendee.status === "GOING"
+                      ? [
+                          {
+                            userId: attendee.userId,
+                            name: attendee.name,
+                            homeAddress:
+                              riders.find((rider) => rider.id === attendee.userId)?.homeAddress ??
+                              null,
+                          },
+                        ]
+                      : []
+                  )
+                  .concat(
+                    hangout.guests.map((guest) => ({
+                      userId: guest.id,
+                      name: guest.name,
+                      homeAddress: null,
+                    }))
+                  )}
               />
             ) : (
               <Carpools
