@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => {
     geocodeAddress: vi.fn(),
     locateAddress: vi.fn(),
     recomputeRoutes: vi.fn(),
+    recomputeTransit: vi.fn(),
     logHangoutEvent: vi.fn(),
     revalidateHangoutPage: vi.fn(),
     hasEnded: vi.fn(),
@@ -109,6 +110,7 @@ describe("guest rides", () => {
 
     expect(mocks.geocodeAddress).toHaveBeenCalledWith("9 Party Rd");
     expect(prisma.hangoutTransit.upsert).toHaveBeenCalledTimes(1);
+    expect(mocks.recomputeTransit).toHaveBeenCalledWith("h1");
   });
 
   it("says so when an address can't be found", async () => {
