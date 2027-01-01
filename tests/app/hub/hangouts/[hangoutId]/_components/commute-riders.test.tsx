@@ -72,6 +72,7 @@ describe("CommuteRiders", () => {
     expect(screen.getByText("34 min")).toBeInTheDocument();
     expect(screen.getByText("Uber from x")).toBeInTheDocument();
     expect(rows.at(-1)).toBe("Priya · Walked");
-    expect(screen.getByText("Ana and Ori")).toBeInTheDocument();
+    // people with no travel recorded are not called out
+    expect(screen.queryByText("Ana and Ori")).not.toBeInTheDocument();
   });
 });

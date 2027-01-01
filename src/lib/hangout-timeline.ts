@@ -13,7 +13,8 @@ const MAX_ENTRIES = 300;
 /** Newest first: every logged event of the hangouts planned from a bucket-list item. */
 export async function getItemTimeline(itemId: string): Promise<TimelineEntryView[]> {
   const rows = await prisma.hangoutEvent.findMany({
-    where: { hangout: { bucketItemId: itemId } },
+    // route recomputes were logged once; they are noise, so the old ones stay hidden
+    where: { hangout: { bucketItemId: itemId }, kind: { not: "rides.recomputed" } },
     orderBy: { at: "desc" },
     take: MAX_ENTRIES,
     select: {

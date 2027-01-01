@@ -66,6 +66,7 @@ export interface HangoutGuestItem {
 export interface HangoutAttendeeItem {
   userId: string;
   name: string;
+  avatarUrl?: string | null;
   status: AttendanceStatus;
   /** How they got there and back, in words (a past hangout's note). */
   commute: string | null;
@@ -254,7 +255,7 @@ export async function getHangoutDetail(hangoutId: string): Promise<HangoutDetail
           userId: true,
           status: true,
           commute: true,
-          user: { select: { name: true, email: true } },
+          user: { select: { name: true, email: true, avatarUrl: true } },
         },
         orderBy: { user: { name: "asc" } },
       },
@@ -392,12 +393,14 @@ export async function getHangoutDetail(hangoutId: string): Promise<HangoutDetail
         cars.some(
           (car) =>
             car.driver?.id === userId ||
-            car.passengers.some((p) => p.direction === direction && p.user?.id === userId)
+            car.passengers.some((p) => p.direction === direction && p.user?.id === userId) ||
+            car.riders?.some((r) => r.user?.id === userId)
         ) || transit.some((t) => t.direction === direction && t.user?.id === userId);
       return {
         userId,
         status,
         commute,
+        avatarUrl: user.avatarUrl,
         name: user.name ?? user.email,
         needsRide: {
           pickup: status === "GOING" && !covered("PICKUP"),
@@ -409,12 +412,18 @@ export async function getHangoutDetail(hangoutId: string): Promise<HangoutDetail
 }
 
 /** Everyone who can be named collector of a cost item. */
-export async function getMemberOptions(): Promise<{ id: string; name: string }[]> {
+export async function getMemberOptions(): Promise<
+  { id: string; name: string; avatarUrl: string | null }[]
+> {
   const users = await prisma.user.findMany({
-    select: { id: true, name: true, email: true },
+    select: { id: true, name: true, email: true, avatarUrl: true },
     orderBy: { name: "asc" },
   });
-  return users.map((user) => ({ id: user.id, name: user.name ?? user.email }));
+  return users.map((user) => ({
+    id: user.id,
+    name: user.name ?? user.email,
+    avatarUrl: user.avatarUrl,
+  }));
 }
 
 export async function getAvailabilityResponses(hangoutId: string): Promise<AvailabilityResponse[]> {

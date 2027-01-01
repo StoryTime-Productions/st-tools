@@ -36,7 +36,6 @@ function Trip({ row }: { row: DirectionRiders["transit"][number]["row"] }) {
 export function CommuteRiders({ data }: { data: DirectionRiders }) {
   const { cars, transit, others } = data;
   const noted = others.filter((person) => person.note);
-  const unrecorded = others.filter((person) => !person.note);
   return (
     <div className="space-y-4 text-sm">
       {/* side by side from md up; a group with nobody in it gives its column to the others */}
@@ -96,14 +95,6 @@ export function CommuteRiders({ data }: { data: DirectionRiders }) {
           </section>
         ) : null}
       </div>
-      {unrecorded.length > 0 ? (
-        <section className="space-y-2">
-          <h3 className="font-semibold">No car or transit recorded</h3>
-          <p className="text-muted-foreground break-words">
-            {list(unrecorded.map((person) => person.name))}
-          </p>
-        </section>
-      ) : null}
     </div>
   );
 }

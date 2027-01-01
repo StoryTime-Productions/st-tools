@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowDown,
@@ -21,16 +21,8 @@ import {
   updateStopAction,
   type HangoutActionResult,
 } from "@/app/actions/hangouts";
+import { AddressField } from "@/components/address-field";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -139,6 +131,18 @@ export function Itinerary({
   const [confirm, confirmDialog] = useConfirm();
   const { times } = scheduleStops(startSlot, stops);
   const startDay = startSlot?.slice(0, 10) ?? null;
+  // one form at a time: a stop's id, "new", or none
+  const [editing, setEditing] = useState<string | null>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    // closing a form puts the keyboard back on the button that opened it
+    if (editing === null) opener.current?.focus();
+  }, [editing]);
+  const open = (id: string) => (event: React.MouseEvent<HTMLButtonElement>) => {
+    opener.current = event.currentTarget;
+    setEditing(id);
+  };
+  const close = () => setEditing(null);
 
   return (
     <div className="space-y-4">
@@ -161,8 +165,18 @@ export function Itinerary({
                 key={stop.id}
                 className="grid grid-cols-[4.25rem_minmax(0,1fr)] rounded-2xl border text-sm sm:grid-cols-[6rem_minmax(0,1fr)]"
               >
-                <TimeRail start={timeText(time, startDay)} end={ends} />
-                <div className="min-w-0 space-y-2.5 px-4 py-3.5 wrap-break-word">
+                {editing === stop.id ? null : (
+                  <TimeRail start={timeText(time, startDay)} end={ends} />
+                )}
+                {editing === stop.id ? (
+                  <div className="col-span-2 min-w-0 px-4 py-3.5">
+                    <StopForm hangoutId={hangoutId} stop={stop} costs={costs} onClose={close} />
+                  </div>
+                ) : null}
+                <div
+                  hidden={editing === stop.id}
+                  className="min-w-0 space-y-2.5 px-4 py-3.5 wrap-break-word"
+                >
                   <div>
                     <p className="text-base leading-snug font-semibold">{stop.title}</p>
                     <p className="text-muted-foreground text-xs">
@@ -261,7 +275,17 @@ export function Itinerary({
                               </Button>
                             </>
                           ) : null}
-                          <StopDialog hangoutId={hangoutId} stop={stop} costs={costs} />
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="max-sm:size-11"
+                            aria-label={`Edit ${stop.title}`}
+                            // one form at a time, so half-typed changes are never swapped away
+                            hidden={editing !== null}
+                            onClick={open(stop.id)}
+                          >
+                            <Pencil />
+                          </Button>
                           <Button
                             size="icon"
                             variant="ghost"
@@ -288,19 +312,38 @@ export function Itinerary({
           })}
         </ol>
       )}
+      {canEdit && editing === "new" ? (
+        <div className="rounded-2xl border px-4 py-3.5 text-sm">
+          <StopForm hangoutId={hangoutId} costs={costs} onClose={close} />
+        </div>
+      ) : null}
+      {canEdit ? (
+        // stays mounted while its form is open, so focus has somewhere to come back to
+        <Button
+          variant="outline"
+          className="gap-2 max-sm:h-11"
+          hidden={editing !== null}
+          onClick={open("new")}
+        >
+          <Plus className="size-4" />
+          Add stop
+        </Button>
+      ) : null}
       {confirmDialog}
     </div>
   );
 }
 
-export function StopDialog({
+function StopForm({
   hangoutId,
   stop,
   costs,
+  onClose,
 }: {
   hangoutId: string;
   stop?: HangoutStopItem;
   costs: StopCost[];
+  onClose: () => void;
 }) {
   const initial = () => ({
     type: stop?.type ?? ("LOCATION" as StopType),
@@ -314,7 +357,6 @@ export function StopDialog({
     cash: stop?.cashCents ? (stop.cashCents / 100).toFixed(2) : "",
     costItemId: stop?.costItemId ?? NO_COST,
   });
-  const [open, setOpen] = useState(false);
   const [form, setForm] = useState(initial);
   const [isPending, run] = useRun();
   const set =
@@ -338,158 +380,147 @@ export function StopDialog({
     run(
       () => (stop ? updateStopAction(stop.id, values) : addStopAction(hangoutId, values)),
       stop ? "Stop updated" : "Stop added",
-      () => {
-        setOpen(false);
-        if (!stop) setForm(initial());
-      }
+      onClose
     );
   }
 
   const id = (field: string) => `stop-${stop?.id ?? "new"}-${field}`;
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (next) setForm(initial());
-        setOpen(next);
+    <form
+      aria-label={stop ? `Edit ${stop.title}` : "Add a stop"}
+      onSubmit={handleSubmit}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !event.defaultPrevented) onClose();
       }}
+      className="space-y-4"
     >
-      <DialogTrigger asChild>
-        {stop ? (
-          <Button
-            size="icon"
-            variant="ghost"
-            className="max-sm:size-11"
-            aria-label={`Edit ${stop.title}`}
+      <p className="text-muted-foreground text-xs">
+        A stop without an arrive-by starts when the previous one ends. Day 1 is the locked day.
+      </p>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-2">
+          <Label htmlFor={id("title")}>Name</Label>
+          <Input
+            autoFocus
+            id={id("title")}
+            value={form.title}
+            onChange={set("title")}
+            maxLength={120}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label>Type</Label>
+          <Select
+            value={form.type}
+            onValueChange={(type) => setForm({ ...form, type: type as StopType })}
           >
-            <Pencil />
-          </Button>
-        ) : (
-          <Button variant="outline" className="gap-2 max-sm:h-11">
-            <Plus className="size-4" />
-            Add stop
-          </Button>
-        )}
-      </DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{stop ? "Edit stop" : "Add a stop"}</DialogTitle>
-          <DialogDescription>
-            A stop without an arrive-by starts when the previous one ends. Day 1 is the locked day.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor={id("title")}>Name</Label>
-              <Input id={id("title")} value={form.title} onChange={set("title")} maxLength={120} />
-            </div>
-            <div className="space-y-2">
-              <Label>Type</Label>
-              <Select
-                value={form.type}
-                onValueChange={(type) => setForm({ ...form, type: type as StopType })}
-              >
-                <SelectTrigger aria-label="Type" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {STOP_TYPES.map(([value, label]) => (
-                    <SelectItem key={value} value={value}>
-                      {label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor={id("address")}>Address (optional)</Label>
-            <Input id={id("address")} value={form.address} onChange={set("address")} />
-          </div>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="space-y-2">
-              <Label htmlFor={id("duration")}>Duration (min)</Label>
-              <Input
-                id={id("duration")}
-                type="number"
-                min={0}
-                max={1440}
-                step={5}
-                value={form.duration}
-                onChange={set("duration")}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor={id("day")}>Arrive-by day</Label>
-              <Input
-                id={id("day")}
-                type="number"
-                min={1}
-                max={14}
-                value={form.day}
-                onChange={set("day")}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor={id("time")}>Arrive-by time (EST)</Label>
-              <Input id={id("time")} type="time" value={form.time} onChange={set("time")} />
-            </div>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
-            <div className="space-y-2">
-              <Label htmlFor={id("bring")}>Bring (optional)</Label>
-              <Input id={id("bring")} value={form.bring} onChange={set("bring")} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor={id("cash")}>Cash each ($)</Label>
-              <Input
-                id={id("cash")}
-                type="number"
-                min={0}
-                step={0.01}
-                value={form.cash}
-                onChange={set("cash")}
-                disabled={form.costItemId !== NO_COST}
-              />
-            </div>
-          </div>
-          {costs.length > 0 ? (
-            <div className="space-y-2">
-              <Label>Cost item (sets the cash each)</Label>
-              <Select
-                value={form.costItemId}
-                onValueChange={(costItemId) => setForm({ ...form, costItemId })}
-              >
-                <SelectTrigger aria-label="Cost item" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NO_COST}>None (use the cash field)</SelectItem>
-                  {costs.map((cost) => (
-                    <SelectItem key={cost.id} value={cost.id}>
-                      {cost.title}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          ) : null}
-          <div className="space-y-2">
-            <Label htmlFor={id("notes")}>Notes (optional)</Label>
-            <Textarea id={id("notes")} value={form.notes} onChange={set("notes")} rows={3} />
-          </div>
-          <DialogFooter
-            showCloseButton
-            className="bg-background before:from-background sticky bottom-0 -mx-6 -mb-6 border-t px-6 py-4 before:pointer-events-none before:absolute before:inset-x-0 before:-top-8 before:h-8 before:bg-gradient-to-t before:to-transparent"
+            <SelectTrigger aria-label="Type" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {STOP_TYPES.map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+      <div className="space-y-2">
+        <AddressField
+          showLabel
+          mustResolve
+          label="Address (optional)"
+          value={form.address}
+          onChange={(address) => setForm((now) => ({ ...now, address }))}
+        />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div className="space-y-2">
+          <Label htmlFor={id("duration")}>Duration (min)</Label>
+          <Input
+            id={id("duration")}
+            type="number"
+            min={0}
+            max={1440}
+            step={5}
+            value={form.duration}
+            onChange={set("duration")}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor={id("day")}>Arrive-by day</Label>
+          <Input
+            id={id("day")}
+            type="number"
+            min={1}
+            max={14}
+            value={form.day}
+            onChange={set("day")}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor={id("time")}>Arrive-by time (EST)</Label>
+          <Input id={id("time")} type="time" value={form.time} onChange={set("time")} />
+        </div>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
+        <div className="space-y-2">
+          <Label htmlFor={id("bring")}>Bring (optional)</Label>
+          <Input id={id("bring")} value={form.bring} onChange={set("bring")} />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor={id("cash")}>Cash each ($)</Label>
+          <Input
+            id={id("cash")}
+            type="number"
+            min={0}
+            step={0.01}
+            value={form.cash}
+            onChange={set("cash")}
+            disabled={form.costItemId !== NO_COST}
+          />
+        </div>
+      </div>
+      {costs.length > 0 ? (
+        <div className="space-y-2">
+          <Label>Cost item (sets the cash each)</Label>
+          <Select
+            value={form.costItemId}
+            onValueChange={(costItemId) => setForm({ ...form, costItemId })}
           >
-            <Button type="submit" disabled={isPending || form.title.trim().length === 0}>
-              {isPending ? "Saving..." : stop ? "Save stop" : "Add stop"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+            <SelectTrigger aria-label="Cost item" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NO_COST}>None (use the cash field)</SelectItem>
+              {costs.map((cost) => (
+                <SelectItem key={cost.id} value={cost.id}>
+                  {cost.title}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      ) : null}
+      <div className="space-y-2">
+        <Label htmlFor={id("notes")}>Notes (optional)</Label>
+        <Textarea id={id("notes")} value={form.notes} onChange={set("notes")} rows={3} />
+      </div>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" className="max-sm:h-11" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          className="max-sm:h-11"
+          disabled={isPending || form.title.trim().length === 0}
+        >
+          {isPending ? "Saving..." : stop ? "Save stop" : "Add stop"}
+        </Button>
+      </div>
+    </form>
   );
 }

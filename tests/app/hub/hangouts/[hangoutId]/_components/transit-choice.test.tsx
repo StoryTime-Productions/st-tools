@@ -10,6 +10,12 @@ const actionMocks = vi.hoisted(() => ({
 const toastMocks = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 const routerMocks = vi.hoisted(() => ({ refresh: vi.fn() }));
 
+vi.mock(
+  "@/components/address-field",
+  async () => import("../../../../../helpers/plain-address-field")
+);
+vi.mock("@/app/actions/correct-rides", () => ({ correctRideAction: vi.fn() }));
+vi.mock("@/app/actions/carpools", () => ({}));
 vi.mock("@/app/actions/hangout-transit", () => actionMocks);
 vi.mock("sonner", () => ({ toast: toastMocks }));
 vi.mock("next/navigation", () => ({ useRouter: () => routerMocks }));

@@ -1,3 +1,4 @@
+import { moveHangout } from "@/lib/hangout-time";
 import {
   AttendanceStatus,
   PaymentMethod,
@@ -45,9 +46,7 @@ import { prisma } from "@/lib/prisma";
 import { openPastThread } from "@/lib/hangout-discord";
 import { locateAddress } from "@/lib/tomtom";
 import { logHangoutEvent, type HangoutEventKind } from "@/lib/hangout-events";
-import { hangoutEnd } from "@/lib/lifecycle";
 import { recomputeRoutes } from "@/lib/routes";
-import { seasonOf } from "@/lib/bucket-list-backfill";
 
 // What the admin can do in the app, as named operations Claude can call (spec past-hangouts-api, PH-5).
 // A write calls the same server action the UI button calls, so every rule, side effect and timeline
@@ -488,36 +487,21 @@ export const OPS: Record<string, Op> = {
     async (args, ctx) => {
       const hangout = await prisma.hangout.findUnique({
         where: { id: args.hangoutId },
-        select: {
-          status: true,
-          bucketItemId: true,
-          bucketItem: { select: { status: true } },
-          stops: { select: { durationMinutes: true, arriveBy: true } },
-        },
+        select: { status: true },
       });
       if (!hangout) throw new OpError("Hangout not found", 404);
       if (hangout.status !== "SCHEDULED") throw new OpError("Lock in a time first (hangout.lock)");
-      await prisma.hangout.update({
-        where: { id: args.hangoutId },
-        data: { startSlot: args.slot },
-      });
-      if (hangout.bucketItemId && hangout.bucketItem?.status === "DONE") {
-        await prisma.bucketItem.update({
-          where: { id: hangout.bucketItemId },
-          data: {
-            doneAt: hangoutEnd(args.slot, hangout.stops),
-            ...seasonOf(new Date(`${args.slot.slice(0, 10)}T12:00:00Z`)),
-          },
-        });
-      }
+      await moveHangout(args.hangoutId, args.slot);
       await changed(ctx, args.hangoutId, "details.edited", `{actor} moved it to ${args.slot}`);
       return { startSlot: args.slot };
     }
   ),
   "guest.add": op(
-    "Add someone without an account to any hangout.",
+    "Add someone without an account to any hangout, with the car they rode in or a travel note.",
     o({ hangoutId, ...guestFields }),
     async (args, ctx) => {
+      if (!args.carId && !args.note)
+        throw new OpError("Say how they got there: give a carId or a note");
       if (args.carId) await carOn(args.hangoutId, args.carId);
       const guest = await prisma.hangoutGuest.create({
         data: {
